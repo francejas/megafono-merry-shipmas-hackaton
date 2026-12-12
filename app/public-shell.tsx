@@ -47,8 +47,9 @@ export function PublicShell({ children, wide = false }: { children: React.ReactN
         <p>
           Megáfono no es un servicio oficial. Ante una emergencia, llamá al <a href="tel:911">911</a>.
         </p>
-        <p>
+        <p className="pub-foot-links">
           <Link href="/privacidad">Privacidad</Link>
+          <a href="/admin/login">Entrar como admin</a>
         </p>
       </footer>
     </div>

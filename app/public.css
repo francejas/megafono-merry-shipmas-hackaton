@@ -62,6 +62,8 @@ html:has(.pub) { scroll-padding-top: 4.5rem; }
 .pub-foot { padding: 1.25rem 1rem; font-size: 0.8rem; color: var(--roca); text-align: center; display: grid; gap: 0.3rem; }
 .pub-foot p { margin: 0; }
 .pub-foot a { font-weight: 700; text-underline-offset: 2px; }
+.pub-foot-links { display: flex; justify-content: center; gap: 1.25rem; }
+.pub-foot-links a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 
 /* Botones */
 .btn { touch-action: manipulation; display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0 1.35rem; border-radius: 9999px; font-weight: 700; font-size: 1rem; text-decoration: none; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
@@ -206,6 +208,9 @@ html:has(.pub) { scroll-padding-top: 4.5rem; }
 }
 
 /* Detrás de escena */
+.backstage-cta { margin-top: 2.5rem; }
+.backstage-cta a { display: inline-flex; align-items: center; min-height: 3rem; padding: 0 1.35rem; border-radius: 9999px; border: 2px solid var(--mar-3); color: var(--espuma); font-weight: 700; text-decoration: none; touch-action: manipulation; transition: border-color 0.15s; }
+.backstage-cta a:hover { border-color: var(--baliza); }
 .backstage { list-style: none; padding: 0; display: grid; gap: 1.25rem; }
 .backstage li { padding-left: 1.25rem; border-left: 3px solid var(--baliza); line-height: 1.55; color: var(--sal); max-width: 34rem; }
 @media (min-width: 48rem) { .backstage { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2.5rem; } }

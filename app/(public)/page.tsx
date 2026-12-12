@@ -162,6 +162,9 @@ export default function HomePage() {
             <li key={t}>{t}</li>
           ))}
         </ul>
+        <p className="backstage-cta">
+          <a href="/admin/login">Entrar al panel de admins</a>
+        </p>
       </section>
     </PublicShell>
   );
