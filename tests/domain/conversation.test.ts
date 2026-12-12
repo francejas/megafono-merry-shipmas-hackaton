@@ -72,16 +72,14 @@ describe('step: caso típico', () => {
     expect(r1.next.state).toBe('awaiting_confirmation');
   });
 
-  it('mascota completa con contacto: <= 5 contando el segundo mensaje del runner', () => {
+  it('mascota completa con contacto: <= 5 mensajes, una pregunta por vez', () => {
     const r1 = step(idle, xev({ category: 'mascota' }));
     const r2 = step(r1.next, btn('confirm'));
     const r3 = step(r2.next, btn('consent_yes'));
-    expect(r3.actions).toEqual([]);
+    expect(r3.actions).toEqual([{ type: 'ask_contact' }]);
     const r4 = step(r3.next, btn('contact_yes'));
     expect(types(r4.actions)).toEqual(['create_report', 'send_published']);
-    const askConsent = r2.actions[0] as Extract<BotAction, { type: 'ask_consent' }>;
-    const contactMsg = askConsent.asksContact ? 1 : 0;
-    const total = counted([...r1.actions, ...r2.actions, ...r4.actions]) + contactMsg;
+    const total = counted([...r1.actions, ...r2.actions, ...r3.actions, ...r4.actions]);
     expect(total).toBe(4);
     expect(total).toBeLessThanOrEqual(5);
   });
@@ -226,7 +224,6 @@ describe('step: consentimiento', () => {
       {
         type: 'ask_consent',
         options: ['consent_with_name', 'consent_without_name', 'consent_no'],
-        asksContact: false,
       },
     ]);
   });
@@ -235,20 +232,31 @@ describe('step: consentimiento', () => {
     const c = step(idle, xev()).next;
     const r = step(c, btn('confirm'));
     expect(r.actions).toEqual([
-      { type: 'ask_consent', options: ['consent_yes', 'consent_no'], asksContact: false },
+      { type: 'ask_consent', options: ['consent_yes', 'consent_no'] },
     ]);
   });
 
-  it('mascota: asksContact true', () => {
+  it('mascota: primero pregunta solo por el texto, no por el contacto', () => {
     const c = step(idle, xev({ category: 'mascota' })).next;
     const r = step(c, btn('confirm'));
-    expect(r.actions[0]).toMatchObject({ type: 'ask_consent', asksContact: true });
+    expect(types(r.actions)).toEqual(['ask_consent']);
+  });
+
+  it('pozo: sin pregunta de contacto, publica tras la primera respuesta', () => {
+    const r = step(toConsent({ category: 'pozo' }), btn('consent_yes'));
+    expect(types(r.actions)).toEqual(['create_report', 'send_published']);
+  });
+
+  it('texto con la de contacto pendiente re-emite ask_contact', () => {
+    const r1 = step(toConsent({ category: 'mascota' }), btn('consent_yes'));
+    const r2 = step(r1.next, xev({ intent: 'smalltalk' }));
+    expect(r2.actions).toEqual([{ type: 'ask_contact' }]);
   });
 
   it('respuestas en cualquier orden: contacto primero', () => {
     const s = toConsent({ category: 'patente' });
     const r1 = step(s, btn('contact_no'));
-    expect(r1.actions).toEqual([]);
+    expect(types(r1.actions)).toEqual(['ask_consent']);
     expect(r1.next.state).toBe('awaiting_consent');
     const r2 = step(r1.next, btn('consent_without_name'));
     expect(r2.actions[0]).toMatchObject({
@@ -262,7 +270,7 @@ describe('step: consentimiento', () => {
   it('respuestas en cualquier orden: original primero', () => {
     const s = toConsent({ category: 'objeto' });
     const r1 = step(s, btn('consent_no'));
-    expect(r1.actions).toEqual([]);
+    expect(r1.actions).toEqual([{ type: 'ask_contact' }]);
     const r2 = step(r1.next, btn('contact_yes'));
     expect(r2.actions[0]).toMatchObject({
       type: 'create_report',

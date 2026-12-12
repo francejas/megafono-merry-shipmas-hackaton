@@ -381,18 +381,20 @@ describe('runConversation', () => {
     expect(w.calls).toHaveLength(1);
   });
 
-  it('mascota: la pregunta de contacto va en un segundo mensaje con botones', async () => {
+  it('mascota: la pregunta de contacto llega recién después de responder la del texto', async () => {
     ext.mockResolvedValue(X({ category: 'mascota', subtype: undefined, summary: 'Perro perdido.' }));
     await say('Perdí a mi perro');
     await run();
     await press('confirm');
     const q = w.calls.slice(1);
-    expect(q).toHaveLength(2);
+    expect(q).toHaveLength(1);
     expect(q[0].buttons).toEqual(['consent_yes', 'consent_no']);
-    expect(q[1].buttons).toEqual(['contact_yes', 'contact_no']);
 
     await press('consent_yes');
     expect(await allReports()).toHaveLength(0);
+    const c = w.calls.slice(2);
+    expect(c).toHaveLength(1);
+    expect(c[0].buttons).toEqual(['contact_yes', 'contact_no']);
     await press('contact_yes');
     const [report] = await allReports();
     expect(report).toMatchObject({ category: 'mascota', contactPublicConsent: true });

@@ -432,14 +432,14 @@ async function deliver(
           title: string;
         }[];
         await send(ctx, q.text, buttons);
-        if (a.asksContact) {
-          await send(ctx, copy.contactQuestion(), [
-            { id: 'contact_yes', title: 'Mostrar mi WhatsApp' },
-            { id: 'contact_no', title: 'No mostrar WhatsApp' },
-          ]);
-        }
         break;
       }
+      case 'ask_contact':
+        await send(ctx, copy.contactQuestion(), [
+          { id: 'contact_yes', title: 'Mostrar mi WhatsApp' },
+          { id: 'contact_no', title: 'No mostrar WhatsApp' },
+        ]);
+        break;
       case 'create_report': {
         const r = results.get(a);
         if (r?.kind === 'published') publishedTo = r;

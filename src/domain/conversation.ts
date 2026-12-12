@@ -58,7 +58,8 @@ export type BotAction =
   | { type: 'ask_missing'; fields: Extraction['missingFields'] }
   | { type: 'send_card'; draft: ConvDraft; offerAdmin: boolean }
   | { type: 'ask_correction' }
-  | { type: 'ask_consent'; options: ButtonId[]; asksContact: boolean }
+  | { type: 'ask_consent'; options: ButtonId[] }
+  | { type: 'ask_contact' }
   | {
       type: 'create_report';
       draft: ConvDraft;
@@ -85,8 +86,8 @@ export interface StepResult {
 
 /**
  * Cuenta los mensajes del flujo de reporte al vecino (el 911 no cuenta; create_report, mark_resolved
- * y handoff no son mensajes). Si `ask_consent.asksContact` es true, el runner manda un mensaje extra
- * con la pregunta de contacto, que el runner suma por su cuenta.
+ * y handoff no son mensajes). La pregunta de contacto es un mensaje aparte (`ask_contact`) que se manda
+ * recién cuando el vecino respondió la de publicar su texto: una pregunta por vez.
  */
 export function countsTowardBudget(a: BotAction): boolean {
   return !(
@@ -103,13 +104,10 @@ function consentOptions(x: Extraction): ButtonId[] {
     : ['consent_yes', 'consent_no'];
 }
 
+/** La pregunta de consentimiento que falta, de a una: primero publicar el texto, después el contacto. */
 function askConsentAction(draft: ConvDraft): BotAction {
-  const category = draft.extraction.category;
-  return {
-    type: 'ask_consent',
-    options: consentOptions(draft.extraction),
-    asksContact: category ? asksContactConsent(category) : false,
-  };
+  if (!draft.consent?.original) return { type: 'ask_consent', options: consentOptions(draft.extraction) };
+  return { type: 'ask_contact' };
 }
 
 function noop(s: ConvSnapshot): StepResult {
@@ -303,7 +301,7 @@ function stepButton(s: ConvSnapshot, id: ButtonId): StepResult {
         ],
       };
     }
-    return { next: { ...s, draft }, actions: [] };
+    return { next: { ...s, draft }, actions: [askConsentAction(draft)] };
   }
 
   return noop(s);
