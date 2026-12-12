@@ -91,12 +91,22 @@ Todo en planes gratis:
 Las cargás vos en Settings, Environment Variables. Neon y Blob cargan las suyas solas al conectarlos.
 
 - `PUBLIC_BASE_URL=https://megafono-mdp.vercel.app`: exacta, sin barra final. El login y las acciones del panel comparan el origen del navegador con este valor.
-- `META_APP_SECRET`, `WA_VERIFY_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_MAPS_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` y `BETTER_AUTH_SECRET` (uno nuevo, distinto del de desarrollo). En producción son obligatorias: si falta una, la web no arranca y el error dice cuál.
+- `META_APP_SECRET`, `WA_VERIFY_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_MAPS_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` y `BETTER_AUTH_SECRET` (uno nuevo, distinto del de desarrollo). En producción son obligatorias: si falta una, la web no arranca y el error dice cuál. Las claves VAPID (avisos push del panel) se generan con `npx web-push generate-vapid-keys`; `VAPID_SUBJECT` es un `mailto:` de contacto.
 - Opcionales: `CHANNEL_JID` (sin ella, la publicación al grupo de avisos queda apagada), `IG_USER_ID` e `IG_ACCESS_TOKEN` (Instagram, apagado por ahora).
 
 ### Worker en la PC contra producción
 
-Los scripts `*:prod` corren con las variables de Production de Vercel (`vercel env run -e production`): no hace falta un `.env` aparte. Necesitan la CLI de Vercel (`npm i -g vercel`), `vercel login` y el repo vinculado (`vercel link --project megafono-mdp`). Las variables que cargues a mano en Vercel tienen que ser de tipo "Encrypted", no "Sensitive": la CLI no puede leer las sensibles y el worker diría que falta esa variable.
+Los scripts `*:prod` leen solo `.env.produccion` (está en `.gitignore`), nunca tu `.env` de desarrollo. Armalo así:
+
+1. Bajá lo que Vercel deja leer (Neon, Blob y `PUBLIC_BASE_URL`), con la CLI vinculada (`vercel link --project megafono-mdp`):
+
+   ```bash
+   vercel env pull .env.produccion --environment production
+   ```
+
+2. Las variables marcadas como "Secret" en Vercel no se bajan: agregalas a mano al final del archivo, con los mismos valores que cargaste en Vercel (`GEMINI_API_KEY`, `GOOGLE_MAPS_KEY`, `WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y, cuando exista el grupo, `CHANNEL_JID`).
+
+No uses `vercel env run` para el worker: completa las variables sensibles con tu `.env` local y le da prioridad, así que `DATABASE_URL` terminaría apuntando a tu base de desarrollo.
 
 ```bash
 npm run db:migrate:prod                               # crea las tablas en Neon (después de cada migración nueva)
@@ -104,7 +114,7 @@ npm run admin:create:prod -- <email> <contraseña>     # un admin por persona; m
 npm run worker:prod                                   # dejalo corriendo
 ```
 
-La sesión de WhatsApp del grupo de avisos vive en la tabla `baileys_auth`: en una base nueva se escanea el QR otra vez desde Ajustes, en el panel. La comunidad y su grupo de avisos se crean desde ese mismo celular vinculado, que tiene que ser admin del grupo para publicar. Con el grupo creado, `npm run channel:targets:prod` lista los JID: cargá el del grupo de avisos como `CHANNEL_JID` en Vercel, redeployá y reiniciá el worker.
+La sesión de WhatsApp del grupo de avisos vive en la tabla `baileys_auth`: en una base nueva se escanea el QR otra vez desde Ajustes, en el panel. La comunidad y su grupo de avisos se crean desde ese mismo celular vinculado, que tiene que ser admin del grupo para publicar. Con el grupo creado, `npm run channel:targets:prod` lista los JID: cargá el del grupo de avisos como `CHANNEL_JID` en Vercel y en `.env.produccion`, redeployá y reiniciá el worker.
 
 Neon Free da 100 horas de cómputo por mes. Con el worker prendido todo el día, la base no se suspende y gasta unas 6 horas por día a 0,25 CU: alcanza para dos semanas. Dejá el tamaño máximo de cómputo de Neon en 0,25 CU.
 
