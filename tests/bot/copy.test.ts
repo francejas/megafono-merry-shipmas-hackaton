@@ -109,6 +109,12 @@ describe('copy', () => {
     );
   });
 
+  it('el menú se presenta como Megáfono, sin la marca vieja ni "Demo"', () => {
+    expect(copy.menu()).toContain('Megáfono');
+    expect(copy.menu()).not.toContain('Alertas MDP');
+    expect(copy.menu()).not.toMatch(/\bdemo\b/i);
+  });
+
   it('ningún texto menciona "Robos MDP"', () => {
     const all = [
       copy.emergency911(), copy.askMissing(['a']), copy.confirmationCard(draft),

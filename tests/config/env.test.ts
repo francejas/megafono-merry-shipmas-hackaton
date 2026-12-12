@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnv, requireEnv } from '@/src/config/env';
+import { directDatabaseUrl, parseEnv, requireEnv } from '@/src/config/env';
 
 const minimalValidEnv = {
   NODE_ENV: 'test',
@@ -33,15 +33,29 @@ describe('parseEnv', () => {
     expect(parseEnv({ ...minimalValidEnv, DEBOUNCE_SECONDS: '5' }).DEBOUNCE_SECONDS).toBe(5);
   });
 
+  const prodKeys = [
+    'META_APP_SECRET', 'WA_VERIFY_TOKEN', 'WA_PHONE_NUMBER_ID', 'WA_ACCESS_TOKEN', 'GEMINI_API_KEY',
+    'GOOGLE_MAPS_KEY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'VAPID_SUBJECT', 'BETTER_AUTH_SECRET',
+  ];
+  const prod = { NODE_ENV: 'production', DATABASE_URL: minimalValidEnv.DATABASE_URL, ...Object.fromEntries(prodKeys.map((k) => [k, 'x'])) };
+
   it('en production exige PUBLIC_BASE_URL', () => {
-    const keys = [
-      'META_APP_SECRET', 'WA_VERIFY_TOKEN', 'WA_PHONE_NUMBER_ID', 'WA_ACCESS_TOKEN', 'IG_USER_ID',
-      'IG_ACCESS_TOKEN', 'GEMINI_API_KEY', 'GOOGLE_MAPS_KEY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY',
-      'VAPID_SUBJECT', 'BETTER_AUTH_SECRET', 'CHANNEL_JID',
-    ];
-    const prod = { NODE_ENV: 'production', DATABASE_URL: minimalValidEnv.DATABASE_URL, ...Object.fromEntries(keys.map((k) => [k, 'x'])) };
     expect(() => parseEnv(prod)).toThrow(/PUBLIC_BASE_URL/);
     expect(parseEnv({ ...prod, PUBLIC_BASE_URL: 'https://x.test' }).PUBLIC_BASE_URL).toBe('https://x.test');
+  });
+
+  it('en production arranca sin Instagram ni CHANNEL_JID', () => {
+    const e = parseEnv({ ...prod, PUBLIC_BASE_URL: 'https://x.test' });
+    expect(e.IG_USER_ID).toBeUndefined();
+    expect(e.IG_ACCESS_TOKEN).toBeUndefined();
+    expect(e.CHANNEL_JID).toBeUndefined();
+  });
+
+  it('en production cada clave externa sigue siendo obligatoria', () => {
+    for (const key of prodKeys) {
+      const rest = Object.fromEntries(Object.entries(prod).filter(([k]) => k !== key));
+      expect(() => parseEnv({ ...rest, PUBLIC_BASE_URL: 'https://x.test' })).toThrow(new RegExp(key));
+    }
   });
 
   it('durante next build (NEXT_PHASE=phase-production-build) no exige claves de producción', () => {
@@ -72,6 +86,14 @@ describe('parseEnv', () => {
     const e = parseEnv({ NODE_ENV: 'development', DATABASE_URL: minimalValidEnv.DATABASE_URL });
     expect(e.GEMINI_API_KEY).toBeUndefined();
     expect(e.PUBLIC_BASE_URL).toBe('http://localhost:3000');
+  });
+});
+
+describe('directDatabaseUrl', () => {
+  it('prefiere DATABASE_URL_UNPOOLED y si no está usa DATABASE_URL', () => {
+    expect(directDatabaseUrl(parseEnv(minimalValidEnv))).toBe(minimalValidEnv.DATABASE_URL);
+    const e = parseEnv({ ...minimalValidEnv, DATABASE_URL_UNPOOLED: 'postgres://directa/db' });
+    expect(directDatabaseUrl(e)).toBe('postgres://directa/db');
   });
 });
 

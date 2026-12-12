@@ -11,12 +11,13 @@ export function PublicShell({ children, wide = false }: { children: React.ReactN
       <header className="pub-bar">
         <Link href="/" className="pub-brand">
           <span className="beacon" aria-hidden="true" />
-          Alertas MDP <span className="pub-demo">· Demo</span>
+          Megáfono
         </Link>
+        <span className="pub-tagline">Avisos vecinales de Mar del Plata</span>
       </header>
       <main className={wide ? 'pub-main pub-wide' : 'pub-main'}>{children}</main>
       <footer className="pub-foot">
-        Avisos de vecinos de Mar del Plata. Demo sin valor oficial. <Link href="/privacidad">Privacidad</Link>
+        Megáfono no es un servicio oficial. Ante una emergencia, llamá al 911. <Link href="/privacidad">Privacidad</Link>
       </footer>
     </div>
   );

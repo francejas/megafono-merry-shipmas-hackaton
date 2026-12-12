@@ -2,20 +2,19 @@ import { z } from 'zod';
 
 // Claves de servicios externos: obligatorias solo con NODE_ENV=production.
 // En development/test son opcionales; usar requireEnv() donde se necesiten.
+// Quedan afuera, también en producción: Instagram (IG_USER_ID, IG_ACCESS_TOKEN), que no se usa por ahora, y
+// CHANNEL_JID, porque sin él la publicación al grupo de avisos queda apagada (el panel lo avisa en Ajustes).
 const EXTERNAL_KEYS = [
   'META_APP_SECRET',
   'WA_VERIFY_TOKEN',
   'WA_PHONE_NUMBER_ID',
   'WA_ACCESS_TOKEN',
-  'IG_USER_ID',
-  'IG_ACCESS_TOKEN',
   'GEMINI_API_KEY',
   'GOOGLE_MAPS_KEY',
   'VAPID_PUBLIC_KEY',
   'VAPID_PRIVATE_KEY',
   'VAPID_SUBJECT',
   'BETTER_AUTH_SECRET',
-  'CHANNEL_JID',
 ] as const;
 
 // Las variables vacías (`KEY=`) cuentan como ausentes.
@@ -29,6 +28,9 @@ const NEXT_BUILD_PHASE = 'phase-production-build';
 const baseSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1),
+  // Conexión directa a Postgres, sin pooler (la integración de Neon en Vercel la carga con este nombre). La usan
+  // pg-boss y LISTEN, que no andan a través de un pooler en modo transacción. Sin ella, se usa DATABASE_URL.
+  DATABASE_URL_UNPOOLED: optionalString,
   PUBLIC_BASE_URL: optionalString,
   MEDIA_PUBLIC_BASE_URL: optionalString,
   META_APP_SECRET: optionalString,
@@ -46,12 +48,17 @@ const baseSchema = z.object({
   GEMINI_API_KEY: optionalString,
   LLM_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   GOOGLE_MAPS_KEY: optionalString,
-  NOMINATIM_USER_AGENT: z.string().min(1).default('alertas-mdp/1.0'),
+  NOMINATIM_USER_AGENT: z.string().min(1).default('megafono-mdp/1.0'),
   VAPID_PUBLIC_KEY: optionalString,
   VAPID_PRIVATE_KEY: optionalString,
   VAPID_SUBJECT: optionalString,
   BETTER_AUTH_SECRET: optionalString,
   MEDIA_DIR: z.string().min(1).default('./media'),
+  // Vercel Blob (store privado). Con cualquiera de las dos, la media va a Blob en lugar de MEDIA_DIR (ver
+  // src/media/storage-instance.ts). En Vercel, conectar el store al proyecto carga una de las dos sola; el worker
+  // en la PC usa el token de lectura y escritura del store.
+  BLOB_READ_WRITE_TOKEN: optionalString,
+  BLOB_STORE_ID: optionalString,
   DEBOUNCE_SECONDS: z.coerce.number().int().positive().default(20),
   TZ_DISPLAY: z.string().min(1).default('America/Argentina/Buenos_Aires'),
   CHANNEL_JID: optionalString,
@@ -86,6 +93,11 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
 }
 
 export const env: Env = parseEnv(process.env);
+
+/** Conexión directa para pg-boss y LISTEN: DATABASE_URL_UNPOOLED si está, si no DATABASE_URL. */
+export function directDatabaseUrl(source: Pick<Env, 'DATABASE_URL' | 'DATABASE_URL_UNPOOLED'> = env): string {
+  return source.DATABASE_URL_UNPOOLED ?? source.DATABASE_URL;
+}
 
 /** Devuelve el valor de una variable opcional o falla con un mensaje claro. */
 export function requireEnv(key: keyof Env, source: Env = env): string {

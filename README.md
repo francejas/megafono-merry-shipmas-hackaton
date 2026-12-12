@@ -1,13 +1,13 @@
-# Alertas MDP · Demo
+# Megáfono
 
-Un bot de WhatsApp que convierte los mensajes de los vecinos de Mar del Plata (texto, audio, fotos) en reportes de incidentes: robos, pozos, basura, luminarias, mascotas perdidas y más. Incluye:
+Avisos vecinales de Mar del Plata. Un bot de WhatsApp convierte los mensajes de los vecinos (texto, audio, fotos) en reportes sobre un mapa público: robos, pozos, basura, luminarias, mascotas perdidas y más. Incluye:
 
-- un panel de administración (bandeja, aprobación, publicación y ajustes);
 - un mapa público con la página de cada reporte;
+- un panel de administración (bandeja, aprobación, publicación y ajustes);
 - el cruce de patentes entre robos y avistamientos, con aviso push al admin;
-- la publicación de alertas en el Canal de WhatsApp y en Instagram, con marca de agua.
+- la publicación de avisos en el grupo de avisos de WhatsApp, con marca de agua.
 
-Es una demo: todos los datos son inventados y todo lo visible lleva la marca "Alertas MDP · Demo".
+En producción: https://megafono-mdp.vercel.app (ver [Producción](#producción)).
 
 ## Requisitos
 
@@ -77,6 +77,49 @@ Sin estos dos pasos el webhook de prueba del dashboard llega, pero los mensajes 
 
 Para `WA_ACCESS_TOKEN` usá un token de usuario del sistema (Configuración del negocio, Usuarios del sistema): el token temporal de la pantalla de la API vence en horas.
 
+## Producción
+
+Todo en planes gratis:
+
+- **Web** (mapa, panel y webhook de WhatsApp): Vercel Hobby, proyecto `megafono-mdp`, funciones en São Paulo (`gru1`, fijado en `vercel.json`). Cada push a `main` deploya.
+- **Base de datos:** Neon Free desde el Marketplace de Vercel, región São Paulo. La integración carga `DATABASE_URL` (con pooler, la usan las consultas de la web) y `DATABASE_URL_UNPOOLED` (directa, la usan pg-boss, LISTEN/NOTIFY y las migraciones). Arranca vacía: migraciones sí, `demo:seed` no.
+- **Imágenes:** Vercel Blob, store privado conectado al proyecto. Con `BLOB_READ_WRITE_TOKEN` o `BLOB_STORE_ID` en el entorno, la media va a Blob en lugar de `MEDIA_DIR` (`src/media/storage-instance.ts`). Nada queda público: las fotos salen solo por `/media/<clave>` (derivados aprobados) y `/api/admin/media/<clave>` (admins).
+- **Worker** (cola de trabajos y socket del grupo de avisos): corre en tu PC contra Neon, sin túnel. Los trabajos esperan en la base mientras la PC está apagada.
+
+### Variables de entorno en Vercel (Production)
+
+Las cargás vos en Settings, Environment Variables. Neon y Blob cargan las suyas solas al conectarlos.
+
+- `PUBLIC_BASE_URL=https://megafono-mdp.vercel.app`: exacta, sin barra final. El login y las acciones del panel comparan el origen del navegador con este valor.
+- `META_APP_SECRET`, `WA_VERIFY_TOKEN`, `WA_PHONE_NUMBER_ID`, `WA_ACCESS_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_MAPS_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` y `BETTER_AUTH_SECRET` (uno nuevo, distinto del de desarrollo). En producción son obligatorias: si falta una, la web no arranca y el error dice cuál.
+- Opcionales: `CHANNEL_JID` (sin ella, la publicación al grupo de avisos queda apagada), `IG_USER_ID` e `IG_ACCESS_TOKEN` (Instagram, apagado por ahora).
+
+### Worker en la PC contra producción
+
+Creá `.env.produccion` en la raíz (está en `.gitignore`) con lo mismo que la web más:
+
+- `DATABASE_URL` y `DATABASE_URL_UNPOOLED` de Neon (Storage, tu base, pestaña `.env.local` en Vercel);
+- `BLOB_READ_WRITE_TOKEN` del store de Blob (Storage, tu store, pestaña `.env.local`);
+- `PUBLIC_BASE_URL=https://megafono-mdp.vercel.app`: el worker arma con ella los links que le manda al vecino.
+
+Después:
+
+```bash
+npm run db:migrate:prod                               # crea las tablas en Neon (una vez, y después de cada migración nueva)
+npm run admin:create:prod -- <email> <contraseña>     # un admin por persona; mínimo 10 caracteres
+npm run worker:prod                                   # dejalo corriendo
+```
+
+La sesión de WhatsApp del grupo de avisos vive en la tabla `baileys_auth`: en una base nueva se escanea el QR otra vez desde Ajustes, en el panel. La comunidad y su grupo de avisos se crean desde ese mismo celular vinculado, que tiene que ser admin del grupo para publicar. Con el grupo creado, `npm run channel:targets:prod` lista los JID: copiá el del grupo de avisos en `CHANNEL_JID` de Vercel y de `.env.produccion`, redeployá y reiniciá el worker.
+
+Neon Free da 100 horas de cómputo por mes. Con el worker prendido todo el día, la base no se suspende y gasta unas 6 horas por día a 0,25 CU: alcanza para dos semanas. Dejá el tamaño máximo de cómputo de Neon en 0,25 CU.
+
+### Webhook de Meta en producción
+
+- **URL de devolución de llamada:** `https://megafono-mdp.vercel.app/api/webhooks/whatsapp`
+- **Token de verificación:** el `WA_VERIFY_TOKEN` cargado en Vercel.
+- Por ahora sigue el número de prueba de Meta: solo le contesta a los números destinatarios registrados (hasta 5).
+
 ## Cuentas que tenés que preparar (todas gratis)
 
 1. Una cuenta de Meta for Developers, una app de Meta con el producto WhatsApp (número de prueba) e Instagram, y los números destinatarios registrados.
@@ -86,9 +129,9 @@ Para `WA_ACCESS_TOKEN` usá un token de usuario del sistema (Configuración del 
 5. Una cuenta de ngrok con su dominio de desarrollo.
 6. El repositorio privado en GitHub.
 
-## Modo demo
+## Datos de ejemplo (solo desarrollo)
 
-Dos comandos dejan la demo lista para grabar:
+Dos comandos cargan reportes inventados en la base local para probar y grabar. No se corren en producción:
 
 ```bash
 npm run demo:seed    # carga 30 reportes inventados en barrios de Mar del Plata

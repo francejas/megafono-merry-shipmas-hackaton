@@ -25,11 +25,11 @@ async function load(params: PageProps<'/r/[id]'>['params']) {
 
 export async function generateMetadata({ params }: PageProps<'/r/[id]'>): Promise<Metadata> {
   const r = await load(params);
-  if (!r) return { title: 'Alertas MDP · Demo' };
+  if (!r) return { title: 'Megáfono' };
   return {
-    title: `${categoryLabel(r.category, r.subtype)} · Alertas MDP · Demo`,
+    title: `${categoryLabel(r.category, r.subtype)} · Megáfono`,
     description: r.summary,
-    openGraph: { title: `${categoryLabel(r.category, r.subtype)} · Alertas MDP · Demo`, description: r.summary },
+    openGraph: { title: `${categoryLabel(r.category, r.subtype)} · Megáfono`, description: r.summary },
   };
 }
 

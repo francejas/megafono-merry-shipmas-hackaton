@@ -127,7 +127,7 @@ async function exampleImage(label: string): Promise<Uint8Array> {
   <rect x="40" y="40" width="1120" height="820" fill="none" stroke="#9fb8d8" stroke-width="6" stroke-dasharray="24 16"/>
   <text x="600" y="400" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="96" font-weight="700" fill="#ffffff">Imagen de ejemplo</text>
   <text x="600" y="500" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="52" fill="#cfe0f5">${label}</text>
-  <text x="600" y="800" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="40" fill="#9fb8d8">Alertas MDP · Demo</text>
+  <text x="600" y="800" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="40" fill="#9fb8d8">Megáfono · Foto de ejemplo</text>
 </svg>`;
   return new Uint8Array(await sharp(Buffer.from(svg)).jpeg({ quality: 85 }).toBuffer());
 }

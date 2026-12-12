@@ -20,9 +20,11 @@ describe('política de privacidad (URL que pide Meta para publicar la app)', () 
     expect(html).toContain('Ley 25.326');
   });
 
-  it('usa solo la marca de la demo', async () => {
+  it('usa solo la marca Megáfono, sin "Demo"', async () => {
     const html = await render();
-    expect(html).toContain('Alertas MDP');
+    expect(html).toContain('Megáfono');
+    expect(html).not.toContain('Alertas MDP');
+    expect(html).not.toMatch(/\bdemo\b/i);
     expect(html).not.toMatch(/robos\s*mdp/i);
   });
 
@@ -30,5 +32,14 @@ describe('política de privacidad (URL que pide Meta para publicar la app)', () 
     const { PublicShell } = await import('@/app/public-shell');
     const html = renderToStaticMarkup(createElement(PublicShell, null, 'contenido'));
     expect(html).toContain('href="/privacidad"');
+  });
+
+  it('la barra pública muestra la marca y la bajada, sin "Demo"', async () => {
+    const { PublicShell } = await import('@/app/public-shell');
+    const html = renderToStaticMarkup(createElement(PublicShell, null, 'contenido'));
+    expect(html).toContain('Megáfono');
+    expect(html).toContain('Avisos vecinales de Mar del Plata');
+    expect(html).not.toMatch(/\bdemo\b/i);
+    expect(html).not.toMatch(/robos\s*mdp/i);
   });
 });

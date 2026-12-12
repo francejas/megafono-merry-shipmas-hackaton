@@ -30,7 +30,7 @@ export function newMediaKey(mime: string): string {
 }
 
 /** Las claves se sirven desde una URL (Task 12): nada de separadores ni `..`. */
-function assertSafeKey(key: string): void {
+export function assertSafeKey(key: string): void {
   if (!key || key.includes('/') || key.includes('\\') || key.includes('..') || key.includes('\0')) {
     throw new Error('Clave de media inválida');
   }

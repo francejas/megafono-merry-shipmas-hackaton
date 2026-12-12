@@ -1,4 +1,4 @@
-/* Lado público de Alertas MDP: mismo mar y baliza que el panel, sobre fondo claro. Celular primero. */
+/* Lado público de Megáfono: mismo mar y baliza que el panel, sobre fondo claro. Celular primero. */
 .pub {
   --mar: #0b1f2a;
   --mar-2: #14303e;
@@ -16,9 +16,9 @@
 }
 .pub :focus-visible { outline: 3px solid var(--baliza); outline-offset: 2px; }
 .pub a { color: inherit; }
-.pub-bar { background: var(--mar); color: var(--espuma); padding: 0.75rem 1rem; }
+.pub-bar { background: var(--mar); color: var(--espuma); padding: 0.75rem 1rem; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.75rem; row-gap: 0.1rem; }
 .pub-brand { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: 800; font-size: 1.05rem; text-decoration: none; letter-spacing: -0.01em; }
-.pub-demo { color: var(--baliza); font-weight: 600; }
+.pub-tagline { color: var(--sal); font-size: 0.8rem; font-weight: 500; }
 .beacon { position: relative; display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 9999px; background: var(--baliza); }
 .beacon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--baliza); animation: beacon 2.4s ease-out infinite; }
 @keyframes beacon { from { transform: scale(1); opacity: 0.9; } to { transform: scale(3.2); opacity: 0; } }

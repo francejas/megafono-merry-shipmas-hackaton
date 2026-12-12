@@ -5,11 +5,11 @@ import { PublicShell } from '@/app/public-shell';
 // Meta pide esta página (URL de política de privacidad) para publicar la app de WhatsApp en modo Live.
 // La sección #borrar-datos sirve también como "instrucciones para eliminar datos".
 const CONTACT_EMAIL = 'francejas98@gmail.com';
-const UPDATED = { iso: '2026-12-11', label: '11 de diciembre de 2026' };
+const UPDATED = { iso: '2026-12-12', label: '12 de diciembre de 2026' };
 
 export const metadata: Metadata = {
-  title: 'Privacidad · Alertas MDP · Demo',
-  description: 'Qué datos guarda el bot de Alertas MDP, para qué los usa y cómo pedir que se borren.',
+  title: 'Privacidad · Megáfono',
+  description: 'Qué datos guarda Megáfono, para qué los usa y cómo pedir que se borren.',
 };
 
 export default function Privacidad() {
@@ -23,8 +23,8 @@ export default function Privacidad() {
         </div>
         <h1>Política de privacidad</h1>
         <p className="rep-summary">
-          Alertas MDP es una demo: un bot de WhatsApp que convierte los mensajes de los vecinos en avisos sobre un mapa.
-          Acá está qué datos guarda, para qué los usa y cómo pedir que los borremos.
+          Megáfono es un bot de WhatsApp que convierte los mensajes de los vecinos de Mar del Plata en avisos sobre un
+          mapa. Acá está qué datos guarda, para qué los usa y cómo pedir que los borremos.
         </p>
 
         <section aria-labelledby="datos">
@@ -42,7 +42,7 @@ export default function Privacidad() {
           <h2 id="uso">Para qué los usamos</h2>
           <ul>
             <li>Armar tu reporte y contestarte por WhatsApp.</li>
-            <li>Mostrar el aviso en el mapa y, si un administrador lo aprueba, en Instagram y en un Canal de WhatsApp.</li>
+            <li>Mostrar el aviso en el mapa y, si un administrador lo aprueba, en el grupo de avisos de WhatsApp.</li>
             <li>Avisarte si alguien ve el vehículo que te robaron.</li>
           </ul>
           <p>No vendemos tus datos ni los usamos para publicidad.</p>
@@ -60,15 +60,16 @@ export default function Privacidad() {
         <section aria-labelledby="terceros">
           <h2 id="terceros">Servicios que reciben datos</h2>
           <ul>
-            <li>Meta (WhatsApp e Instagram): lleva los mensajes y publica los avisos aprobados.</li>
+            <li>Meta (WhatsApp): lleva los mensajes y publica los avisos aprobados.</li>
             <li>Google Gemini: lee los mensajes y transcribe los audios para armar el resumen.</li>
             <li>Google Maps y OpenStreetMap: reciben solo la dirección, para ubicarla en el mapa.</li>
+            <li>Vercel y Neon: alojan la web, las fotos y la base de datos.</li>
           </ul>
         </section>
 
         <section aria-labelledby="plazo">
           <h2 id="plazo">Cuánto tiempo los guardamos</h2>
-          <p>Mientras dure la demo. Cuando la reiniciamos, se borran los reportes y las conversaciones.</p>
+          <p>Mientras Megáfono siga funcionando, o hasta que nos pidas que los borremos.</p>
         </section>
 
         <section aria-labelledby="borrar-datos">

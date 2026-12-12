@@ -3,7 +3,8 @@ import type { WorkHandler } from 'pg-boss';
 import { createWhatsAppClient } from '@/src/channels/whatsapp/client';
 import { db } from '@/src/db/client';
 import { messages } from '@/src/db/schema';
-import { LocalDiskStorage, newMediaKey } from '@/src/media/storage';
+import { newMediaKey } from '@/src/media/storage';
+import { getMediaStorage } from '@/src/media/storage-instance';
 
 /** Reintento de descarga de un archivo: baja y guarda la media de un mensaje por su id. */
 export async function downloadMessageMedia(messageId: string): Promise<void> {
@@ -14,7 +15,7 @@ export async function downloadMessageMedia(messageId: string): Promise<void> {
   if (typeof mediaId !== 'string') return;
   const { bytes, mimeType } = await createWhatsAppClient().downloadMedia(mediaId);
   const key = newMediaKey(mimeType);
-  await new LocalDiskStorage().put(key, bytes, mimeType);
+  await getMediaStorage().put(key, bytes, mimeType);
   await db.update(messages).set({ mediaKey: key }).where(eq(messages.id, messageId));
 }
 

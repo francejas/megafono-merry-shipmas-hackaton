@@ -1,4 +1,4 @@
-// Service worker del panel de Alertas MDP: muestra los avisos push y atiende sus acciones.
+// Service worker del panel de Megáfono: muestra los avisos push y atiende sus acciones.
 // Payload (src/push/push.ts): { title, body, url, urgent, reportId? }. Sin datos de vecinos.
 
 const ADMIN_URL = '/admin';
@@ -34,7 +34,7 @@ self.addEventListener('push', (event) => {
   };
   if (reportId) options.tag = 'report-' + reportId;
   if (urgent && reportId) options.actions = [{ action: 'approve', title: 'Aprobar' }];
-  event.waitUntil(self.registration.showNotification(data.title || 'Alertas MDP', options));
+  event.waitUntil(self.registration.showNotification(data.title || 'Megáfono', options));
 });
 
 async function openPanel(url) {

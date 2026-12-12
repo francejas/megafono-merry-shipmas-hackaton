@@ -1,5 +1,5 @@
 import { PgBoss } from 'pg-boss';
-import { env } from '@/src/config/env';
+import { directDatabaseUrl, env } from '@/src/config/env';
 
 export const QUEUES = {
   processConversation: 'process-conversation',
@@ -41,12 +41,12 @@ export const INSTAGRAM_QUEUE_OPTIONS = {
 let bossPromise: Promise<PgBoss> | undefined;
 
 /**
- * Singleton perezoso: arranca pg-boss contra DATABASE_URL (schema `pgboss`) y crea las colas
+ * Singleton perezoso: arranca pg-boss contra la conexión directa (schema `pgboss`, ver directDatabaseUrl) y crea las colas
  * una sola vez. En pg-boss 12 las colas deben crearse explícitamente antes de enviar o trabajar.
  */
 export function getBoss(): Promise<PgBoss> {
   bossPromise ??= (async () => {
-    const boss = new PgBoss({ connectionString: env.DATABASE_URL });
+    const boss = new PgBoss({ connectionString: directDatabaseUrl() });
     boss.on('error', (err) => console.error('[pg-boss]', err));
     await boss.start();
     for (const name of Object.values(QUEUES)) {

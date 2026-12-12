@@ -76,7 +76,7 @@ export class ChannelSocket implements ChannelSender {
     if (this.stopped) return;
     try {
       const { state, saveCreds } = await usePostgresAuthState();
-      const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: ['Alertas MDP', 'Chrome', '1.0.0'] });
+      const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: ['Megáfono', 'Chrome', '1.0.0'] });
       this.sock = sock;
       sock.ev.on('creds.update', () => {
         saveCreds().catch((err) => console.error('[channel] no se pudieron guardar las credenciales', describeError(err)));

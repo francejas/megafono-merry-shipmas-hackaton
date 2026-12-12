@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Alertas MDP · Demo",
-  description: "Alertas vecinales de Mar del Plata",
+  title: "Megáfono · Avisos vecinales de Mar del Plata",
+  description: "Avisos vecinales de Mar del Plata, en un mapa. Se reportan por WhatsApp.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

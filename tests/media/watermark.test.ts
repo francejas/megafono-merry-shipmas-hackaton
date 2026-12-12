@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
 import { watermarkImage } from '@/src/media/watermark';
 
-const logo = new Uint8Array(readFileSync('public/watermark-demo.png'));
+const logo = new Uint8Array(readFileSync('public/watermark.png'));
 const opts = { position: 'bottom-right', widthPct: 22, opacity: 0.85 } as const;
 
 const gray = (w: number, h: number, orientation?: number) => {

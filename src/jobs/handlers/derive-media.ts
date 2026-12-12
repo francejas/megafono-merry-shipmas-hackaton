@@ -31,7 +31,7 @@ export async function deriveReportMedia(reportId: string): Promise<void> {
   const storage = getMediaStorage();
   const [opts, logo] = await Promise.all([
     getWatermarkSettings(),
-    readFile(path.join(process.cwd(), 'public', 'watermark-demo.png')),
+    readFile(path.join(process.cwd(), 'public', 'watermark.png')),
   ]);
 
   let failed = 0;

@@ -21,7 +21,7 @@ async function main(): Promise<void> {
   if (!state.creds.me) {
     throw new Notice('No hay un celular vinculado: escaneá el QR en Ajustes del panel primero.');
   }
-  const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: ['Alertas MDP', 'Chrome', '1.0.0'] });
+  const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: ['Megáfono', 'Chrome', '1.0.0'] });
   const pendingSaves: Promise<void>[] = [];
   sock.ev.on('creds.update', () => {
     pendingSaves.push(saveCreds());

@@ -91,7 +91,7 @@ export const copy = {
   publishedInstagram: (permalink: string) => `¡Tu reporte salió en Instagram! ${permalink}`,
 
   menu: () =>
-    'Hola, soy el asistente de Alertas MDP · Demo. ¿Qué querés hacer? Respondé con el número.\n' +
+    'Hola, soy Megáfono, el bot de avisos vecinales de Mar del Plata. ¿Qué querés hacer? Respondé con el número.\n' +
     '1. Reportar algo\n2. Consultar una patente\n3. Hablar con un admin',
 
   askReport: () => 'Contame qué pasó, dónde y cuándo. Podés mandar texto, audio, fotos o tu ubicación.',

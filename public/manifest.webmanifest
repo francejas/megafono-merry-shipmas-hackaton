@@ -1,7 +1,7 @@
 {
-  "name": "Alertas MDP · Demo",
-  "short_name": "Alertas MDP",
-  "description": "Panel de administración de Alertas MDP",
+  "name": "Megáfono · Panel",
+  "short_name": "Megáfono",
+  "description": "Panel de administración de Megáfono",
   "lang": "es-AR",
   "start_url": "/admin",
   "scope": "/admin",

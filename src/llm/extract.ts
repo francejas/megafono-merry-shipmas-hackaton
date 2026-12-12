@@ -85,7 +85,7 @@ export function buildSystemPrompt(now: Date): string {
   const categories = (Object.entries(CATEGORY_MEANINGS) as [Category, string][])
     .map(([c, m]) => `- ${c}: ${m}`)
     .join('\n');
-  return `Sos el módulo de comprensión de "Alertas MDP", un bot de WhatsApp de reportes vecinales de Mar del Plata, Argentina. Recibís los mensajes recientes de un vecino (texto, audios y fotos) y devolvés un objeto JSON estructurado.
+  return `Sos el módulo de comprensión de "Megáfono", un bot de WhatsApp de reportes vecinales de Mar del Plata, Argentina. Recibís los mensajes recientes de un vecino (texto, audios y fotos) y devolvés un objeto JSON estructurado.
 
 Fecha y hora actuales (${env.TZ_DISPLAY}): ${formatNow(now)}
 Referencia ISO: ${now.toISOString()}

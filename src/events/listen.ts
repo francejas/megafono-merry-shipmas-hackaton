@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import pg from 'pg';
-import { env } from '@/src/config/env';
+import { directDatabaseUrl } from '@/src/config/env';
 import { EVENTS_CHANNEL, type AdminEvent } from '@/src/events/notify';
 
 export type { AdminEvent } from '@/src/events/notify';
@@ -21,7 +21,7 @@ let attempt = 0;
 let baseDelayMs = 500;
 
 const defaultFactory = (): ListenClient =>
-  new pg.Client({ connectionString: env.DATABASE_URL, connectionTimeoutMillis: 10_000 });
+  new pg.Client({ connectionString: directDatabaseUrl(), connectionTimeoutMillis: 10_000 });
 let createClient: () => ListenClient = defaultFactory;
 
 /** Solo para tests: cliente falso y espera base del backoff. Sin argumentos vuelve a los valores reales. */

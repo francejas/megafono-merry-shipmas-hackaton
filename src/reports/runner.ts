@@ -27,7 +27,8 @@ import { QUEUES, enqueueJob } from '@/src/jobs/boss';
 import { LlmUnavailableError, extract as defaultExtract, type ExtractInput } from '@/src/llm/extract';
 import type { Extraction } from '@/src/llm/schema';
 import type { Category } from '@/src/domain/categories';
-import { LocalDiskStorage, newMediaKey, type MediaStorage } from '@/src/media/storage';
+import { newMediaKey, type MediaStorage } from '@/src/media/storage';
+import { getMediaStorage } from '@/src/media/storage-instance';
 import { describeError } from '@/src/publish/channel/safe-error';
 import {
   answerPlateQuery,
@@ -631,7 +632,7 @@ export async function runConversation(conversationId: string, deps: RunnerDeps =
     })(),
     storage: (() => {
       let s = deps.storage;
-      return () => (s ??= new LocalDiskStorage());
+      return () => (s ??= getMediaStorage());
     })(),
     extract: deps.extract ?? ((input) => defaultExtract(input)),
     geocode: deps.geocode ?? ((text) => defaultGeocode(text)),
