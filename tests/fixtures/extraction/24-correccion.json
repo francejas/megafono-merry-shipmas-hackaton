@@ -1,0 +1,39 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m2",
+        "kind": "text",
+        "text": "No, la moto era roja, no negra"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z",
+    "previousDraft": {
+      "intent": "report",
+      "category": "robo",
+      "subtype": "moto",
+      "occurredAt": "2026-12-09T22:30:00-03:00",
+      "locationText": "Güemes y Rivadavia",
+      "vehicle": {
+        "type": "moto",
+        "brand": "Honda",
+        "model": "Wave",
+        "color": "negra"
+      },
+      "summary": "Robo de una moto Honda Wave negra en Güemes y Rivadavia.",
+      "neutralDescription": "Se llevaron una moto estacionada anoche.",
+      "missingFields": [],
+      "sensitive": false,
+      "sensitiveReasons": [],
+      "emergencyNow": false,
+      "platesInImages": [],
+      "foreignWatermark": false,
+      "transcripts": []
+    }
+  },
+  "expected": {
+    "intent": "correction",
+    "category": "robo",
+    "missingFields": []
+  }
+}

@@ -1,0 +1,69 @@
+/* Lado público de Alertas MDP: mismo mar y baliza que el panel, sobre fondo claro. Celular primero. */
+.pub {
+  --mar: #0b1f2a;
+  --mar-2: #14303e;
+  --espuma: #eef3f1;
+  --sal: #c9d7d3;
+  --roca: #4b616b;
+  --baliza: #f2a81d;
+  --alerta: #b42318;
+  background: var(--espuma);
+  color: var(--mar);
+  font-family: var(--font-pub), system-ui, sans-serif;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.pub :focus-visible { outline: 3px solid var(--baliza); outline-offset: 2px; }
+.pub a { color: inherit; }
+.pub-bar { background: var(--mar); color: var(--espuma); padding: 0.75rem 1rem; }
+.pub-brand { display: inline-flex; align-items: center; gap: 0.6rem; font-weight: 800; font-size: 1.05rem; text-decoration: none; letter-spacing: -0.01em; }
+.pub-demo { color: var(--baliza); font-weight: 600; }
+.beacon { position: relative; display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 9999px; background: var(--baliza); }
+.beacon::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid var(--baliza); animation: beacon 2.4s ease-out infinite; }
+@keyframes beacon { from { transform: scale(1); opacity: 0.9; } to { transform: scale(3.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .beacon::after { animation: none; opacity: 0; } }
+.pub-main { flex: 1; width: 100%; max-width: 40rem; margin: 0 auto; padding: 1rem; }
+.pub-main.pub-wide { max-width: none; padding: 0; display: flex; flex-direction: column; }
+.pub-foot { padding: 0.75rem 1rem; font-size: 0.75rem; color: var(--roca); text-align: center; }
+
+/* Mapa */
+.map-box { display: flex; flex-direction: column; flex: 1; min-height: 70dvh; }
+.map-box-compact { min-height: 0; flex: none; height: 14rem; border-radius: 0.75rem; overflow: hidden; border: 1px solid var(--sal); }
+.leaflet-host { flex: 1; min-height: 18rem; z-index: 0; }
+.map-loading { display: grid; place-items: center; min-height: 70dvh; color: var(--roca); }
+.filters { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; padding: 0.6rem 1rem; background: #fff; border-bottom: 1px solid var(--sal); }
+.filters label { display: grid; gap: 0.15rem; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--roca); }
+.filters select { font: inherit; font-size: 0.9rem; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--mar); background: var(--espuma); border: 1px solid var(--sal); border-radius: 0.5rem; padding: 0.45rem 0.6rem; min-height: 2.5rem; }
+.filters output { margin-left: auto; font-size: 0.85rem; font-weight: 700; color: var(--mar-2); }
+.pin-wrap { background: none; border: 0; }
+.pin { display: grid; place-items: center; width: 34px; height: 34px; background: var(--pin); color: #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 2px 6px rgb(11 31 42 / 0.45); }
+.pin b { transform: rotate(45deg); font-size: 0.85rem; font-weight: 800; }
+.leaflet-popup-content { font-family: var(--font-pub), system-ui, sans-serif; margin: 0.7rem 0.9rem; }
+.leaflet-popup-content p { margin: 0.3rem 0; }
+.leaflet-popup-content a { font-weight: 700; color: var(--mar); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Página del reporte */
+.rep { display: grid; gap: 1rem; }
+.rep-eyebrow { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.8rem; color: var(--roca); }
+.rep h1 { font-size: 1.9rem; line-height: 1.1; letter-spacing: -0.02em; font-weight: 800; margin: 0; }
+.rep-tag { background: var(--mar); color: var(--espuma); border-radius: 0.4rem; padding: 0.15rem 0.5rem; font-weight: 700; }
+.rep-tag-ok { background: #1f7a5a; }
+.rep-summary { font-size: 1.15rem; line-height: 1.45; margin: 0; }
+.rep-card { background: #fff; border: 1px solid var(--sal); border-radius: 0.75rem; padding: 0.9rem 1rem; }
+.rep-card h2 { margin: 0 0 0.35rem; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--roca); }
+.rep-card p { margin: 0; white-space: pre-wrap; }
+.rep-photos { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+.rep-photos img { width: 100%; height: auto; border-radius: 0.6rem; border: 1px solid var(--sal); display: block; }
+.rep-phone { display: inline-block; font-size: 1.2rem; font-weight: 800; }
+.rep-warn { background: var(--baliza); color: var(--mar); font-weight: 800; border-radius: 0.75rem; padding: 0.9rem 1rem; }
+.rep-back { font-weight: 700; }
+
+/* Política de privacidad: texto largo, mismo marco que el reporte */
+.legal section { display: grid; gap: 0.45rem; }
+.legal h2 { margin: 0.4rem 0 0; font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; }
+.legal p, .legal li { margin: 0; line-height: 1.55; }
+.legal ul { margin: 0; padding-left: 1.15rem; display: grid; gap: 0.3rem; list-style: disc; }
+.legal li::marker { color: var(--baliza); }
+.legal a { font-weight: 700; text-underline-offset: 2px; }
+.pub-foot a { text-underline-offset: 2px; }

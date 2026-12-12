@@ -1,0 +1,25 @@
+# dependencias y builds
+node_modules/
+.next/
+dist/
+out/
+coverage/
+
+# secretos
+.env
+.env.*
+!.env.example
+
+# datos locales
+/media/
+data/
+*.log
+
+# sistema
+.DS_Store
+Thumbs.db
+
+# next / typescript
+*.tsbuildinfo
+next-env.d.ts
+.vercel

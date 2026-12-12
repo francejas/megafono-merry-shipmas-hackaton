@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Hoy a las 18 hay un hombre alto, con campera verde y gorra, dando vueltas mirando las casas en Rawson y Chile hace una hora"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "actividad_sospechosa",
+    "missingFields": []
+  }
+}

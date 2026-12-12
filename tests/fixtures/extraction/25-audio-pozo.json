@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "aud1",
+        "kind": "audio",
+        "transcriptHint": "Che, hay un pozo muy grande en la avenida Constitución, a la altura del 6000, hace como una semana, ya se rompieron dos autos."
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "pozo",
+    "missingFields": []
+  }
+}

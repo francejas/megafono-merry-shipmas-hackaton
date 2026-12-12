@@ -1,0 +1,97 @@
+import { z } from 'zod';
+
+// Claves de servicios externos: obligatorias solo con NODE_ENV=production.
+// En development/test son opcionales; usar requireEnv() donde se necesiten.
+const EXTERNAL_KEYS = [
+  'META_APP_SECRET',
+  'WA_VERIFY_TOKEN',
+  'WA_PHONE_NUMBER_ID',
+  'WA_ACCESS_TOKEN',
+  'IG_USER_ID',
+  'IG_ACCESS_TOKEN',
+  'GEMINI_API_KEY',
+  'GOOGLE_MAPS_KEY',
+  'VAPID_PUBLIC_KEY',
+  'VAPID_PRIVATE_KEY',
+  'VAPID_SUBJECT',
+  'BETTER_AUTH_SECRET',
+  'CHANNEL_JID',
+] as const;
+
+// Las variables vacías (`KEY=`) cuentan como ausentes.
+const optionalString = z.string().min(1).optional();
+
+// `next build` corre con NODE_ENV=production e importa módulos de rutas al juntar los datos de
+// página, pero las claves externas solo hacen falta en runtime. Next fija NEXT_PHASE con este
+// valor durante el build (PHASE_PRODUCTION_BUILD en next/dist/shared/lib/constants).
+const NEXT_BUILD_PHASE = 'phase-production-build';
+
+const baseSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DATABASE_URL: z.string().min(1),
+  PUBLIC_BASE_URL: optionalString,
+  MEDIA_PUBLIC_BASE_URL: optionalString,
+  META_APP_SECRET: optionalString,
+  WA_VERIFY_TOKEN: optionalString,
+  WA_PHONE_NUMBER_ID: optionalString,
+  WA_ACCESS_TOKEN: optionalString,
+  // Versión de la Graph API. v27.0 es la más nueva listada en
+  // https://developers.facebook.com/docs/graph-api/changelog al implementar. Se puede fijar otra desde .env.
+  WA_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v27.0'),
+  // Versión de la Graph API de Instagram (Instagram API with Instagram Login, host graph.instagram.com).
+  // v27.0 es la que usan los ejemplos de https://developers.facebook.com/docs/instagram-platform/content-publishing
+  IG_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v27.0'),
+  IG_USER_ID: optionalString,
+  IG_ACCESS_TOKEN: optionalString,
+  GEMINI_API_KEY: optionalString,
+  LLM_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
+  GOOGLE_MAPS_KEY: optionalString,
+  NOMINATIM_USER_AGENT: z.string().min(1).default('alertas-mdp/1.0'),
+  VAPID_PUBLIC_KEY: optionalString,
+  VAPID_PRIVATE_KEY: optionalString,
+  VAPID_SUBJECT: optionalString,
+  BETTER_AUTH_SECRET: optionalString,
+  MEDIA_DIR: z.string().min(1).default('./media'),
+  DEBOUNCE_SECONDS: z.coerce.number().int().positive().default(20),
+  TZ_DISPLAY: z.string().min(1).default('America/Argentina/Buenos_Aires'),
+  CHANNEL_JID: optionalString,
+});
+
+function buildSchema(skipProductionChecks: boolean) {
+  return baseSchema
+    .superRefine((v, ctx) => {
+      if (v.NODE_ENV !== 'production' || skipProductionChecks) return;
+      for (const key of ['PUBLIC_BASE_URL', ...EXTERNAL_KEYS] as const) {
+        if (!v[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'requerida' });
+      }
+    })
+    .transform((v) => {
+      // Solo development/test caen al default local; en production es obligatoria (ver superRefine).
+      const PUBLIC_BASE_URL = v.PUBLIC_BASE_URL ?? 'http://localhost:3000';
+      return { ...v, PUBLIC_BASE_URL, MEDIA_PUBLIC_BASE_URL: v.MEDIA_PUBLIC_BASE_URL ?? PUBLIC_BASE_URL };
+    });
+}
+
+export type Env = z.output<ReturnType<typeof buildSchema>>;
+
+export function parseEnv(raw: Record<string, string | undefined>): Env {
+  // Trata cadenas vacías como ausentes para que los defaults apliquen.
+  const cleaned = Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== undefined && v !== ''));
+  const result = buildSchema(raw.NEXT_PHASE === NEXT_BUILD_PHASE).safeParse(cleaned);
+  if (!result.success) {
+    const detail = result.error.issues.map((i) => `${i.path.join('.') || '(env)'}: ${i.message}`).join('; ');
+    throw new Error(`Configuración de entorno inválida: ${detail}`);
+  }
+  return result.data;
+}
+
+export const env: Env = parseEnv(process.env);
+
+/** Devuelve el valor de una variable opcional o falla con un mensaje claro. */
+export function requireEnv(key: keyof Env, source: Env = env): string {
+  const value = source[key];
+  if (value === undefined || value === '') {
+    throw new Error(`Falta la variable de entorno ${key}. Completala en .env`);
+  }
+  return String(value);
+}

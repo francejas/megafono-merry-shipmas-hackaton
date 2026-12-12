@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Buenas tardes. Les escribo como coordinadora de la Escuela Primaria Nº 12 de Mar del Plata. Desde hace tres días, a la hora de la salida (17:30), una camioneta blanca se estaciona frente a la puerta de la escuela, en Dorrego y Santa Fe, y un señor adentro mira y saca fotos a los chicos. Los padres están preocupados y nadie sabe quién es. Pedimos que estén atentos y que la policía pase por la zona en ese horario. Muchas gracias. Laura Benítez, coordinadora."
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "actividad_sospechosa",
+    "missingFields": []
+  }
+}

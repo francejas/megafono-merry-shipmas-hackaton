@@ -1,0 +1,21 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "1111111111",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "5492230000091", "phone_number_id": "100200300" },
+            "contacts": [{ "profile": { "name": "Juana Pérez" }, "wa_id": "5492230000094" }],
+            "messages": [
+              { "from": "5492230000094", "id": "wamid.location", "timestamp": "1765360000", "type": "location", "location": { "latitude": -38.0055, "longitude": -57.5426, "name": "Plaza Mitre", "address": "San Martín 2500" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

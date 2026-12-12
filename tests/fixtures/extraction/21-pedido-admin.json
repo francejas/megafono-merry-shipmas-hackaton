@@ -1,0 +1,15 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Necesito hablar con una persona, no con un bot, es urgente por favor"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "admin_request"
+  }
+}

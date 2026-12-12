@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "La luz de la calle Brown al 1800 está apagada hace tres días, está oscurísimo"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "luminaria",
+    "missingFields": []
+  }
+}

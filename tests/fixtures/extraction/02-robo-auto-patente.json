@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Ayer a la tarde se llevaron mi Fiat Cronos gris patente AB123CD de la puerta del Hiper de la Costa, en Constitución al 5000"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "robo",
+    "missingFields": []
+  }
+}

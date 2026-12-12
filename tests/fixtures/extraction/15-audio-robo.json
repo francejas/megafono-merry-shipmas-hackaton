@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "aud1",
+        "kind": "audio",
+        "transcriptHint": "Hola, quería avisar que hace un rato me robaron la moto, una Yamaha YBR roja, en la esquina de Jujuy y Falucho, a eso de las ocho de la noche de ayer."
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "robo",
+    "missingFields": []
+  }
+}

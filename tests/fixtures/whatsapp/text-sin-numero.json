@@ -1,0 +1,21 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "1111111111",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "5492230000091", "phone_number_id": "100200300" },
+            "contacts": [{ "profile": { "name": "Juana Pérez", "username": "juanaperez" }, "user_id": "AR.1349120865530274191" }],
+            "messages": [
+              { "from_user_id": "AR.1349120865530274191", "id": "wamid.text-sin-numero", "timestamp": "1765360200", "type": "text", "text": { "body": "Era una bici roja" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

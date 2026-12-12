@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Hay un Renault 12 sin ruedas y lleno de yuyos hace meses en Magallanes y Pellegrini, ocupa todo el lugar de estacionamiento"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "vehiculo_abandonado",
+    "missingFields": []
+  }
+}

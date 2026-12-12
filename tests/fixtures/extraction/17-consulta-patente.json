@@ -1,0 +1,15 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "¿Está robada la patente AB123CD? Quiero comprar una camioneta"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "plate_query"
+  }
+}

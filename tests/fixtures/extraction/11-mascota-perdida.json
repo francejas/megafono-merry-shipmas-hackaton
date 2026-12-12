@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Se me perdió mi perro, un caniche blanco que se llama Copito, hoy a la mañana en Playa Grande, cerca del parador"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "mascota",
+    "missingFields": []
+  }
+}

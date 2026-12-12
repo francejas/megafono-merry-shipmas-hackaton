@@ -1,0 +1,15 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "GANÁ $500.000 POR DÍA desde tu casa!!! Escribime al +54 9 223 555 0100 y empezá a invertir hoy mismo"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "spam"
+  }
+}

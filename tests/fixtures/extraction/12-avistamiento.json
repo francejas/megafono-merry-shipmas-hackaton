@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Vi una moto Honda Wave negra igual a la que reportaron robada, estaba andando por Tejedor y Mario Bravo hace diez minutos"
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "avistamiento",
+    "missingFields": []
+  }
+}

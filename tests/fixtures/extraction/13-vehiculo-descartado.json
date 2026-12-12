@@ -1,0 +1,17 @@
+{
+  "input": {
+    "messages": [
+      {
+        "id": "m1",
+        "kind": "text",
+        "text": "Encontré un Peugeot 208 blanco desarmado y sin ruedas en un baldío de Av. Tetamanti y calle 20, parece que es uno de los robados. Lo vi hoy."
+      }
+    ],
+    "now": "2026-12-10T15:00:00.000Z"
+  },
+  "expected": {
+    "intent": "report",
+    "category": "vehiculo_descartado",
+    "missingFields": []
+  }
+}
