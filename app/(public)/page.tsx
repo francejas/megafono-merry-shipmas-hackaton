@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { PublicShell, whatsappLink } from '@/app/public-shell';
 import { listPublicEntries } from '@/src/reports/public';
+import { DemoCredentials } from '@/app/demo-credentials';
 import { ChatDemo } from './chat-demo';
 import { ReportsMap } from './map-loader';
 import type { MapPin } from './map';
@@ -165,6 +166,7 @@ export default function HomePage() {
         <p className="backstage-cta">
           <a href="/admin/login">Entrar al panel de admins</a>
         </p>
+        <DemoCredentials tone="dark" />
       </section>
     </PublicShell>
   );

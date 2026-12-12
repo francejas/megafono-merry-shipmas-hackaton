@@ -1,6 +1,7 @@
 import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { redirectIfSignedIn } from '@/src/auth/guards';
+import { DemoCredentials } from '@/app/demo-credentials';
 import { LoginForm } from './login-form';
 
 async function LoginGate() {
@@ -19,6 +20,7 @@ export default function LoginPage() {
       <Suspense fallback={<p className="text-[var(--roca)]">Cargando…</p>}>
         <LoginGate />
       </Suspense>
+      <DemoCredentials />
     </main>
   );
 }

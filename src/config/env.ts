@@ -65,6 +65,10 @@ const baseSchema = z.object({
   // Número público del bot, solo dígitos con código de país (ej. 5492231234567), para el botón "Reportar por
   // WhatsApp" de la web (wa.me). Sin él, la web no muestra ese botón.
   PUBLIC_WHATSAPP_NUMBER: z.string().regex(/^\d{8,15}$/).optional(),
+  // Cuenta de prueba para el jurado, que la web muestra a la vista en la home y en el login. OJO: es un admin
+  // completo y queda pública. Sacar las dos variables (y borrar la cuenta) apenas termine la evaluación.
+  DEMO_ADMIN_EMAIL: optionalString,
+  DEMO_ADMIN_PASSWORD: optionalString,
 });
 
 function buildSchema(skipProductionChecks: boolean) {

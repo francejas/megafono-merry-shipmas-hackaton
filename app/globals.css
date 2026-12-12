@@ -24,3 +24,14 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Cuenta de prueba del jurado (app/demo-credentials.tsx): se ve en la home pública y en el login del panel. */
+.demo-cred { margin-top: 1.5rem; padding: 1rem 1.1rem; border-radius: 0.75rem; border: 2px dashed #f2a81d; max-width: 26rem; }
+.demo-cred h2 { margin: 0 0 0.6rem; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; }
+.demo-cred dl { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 0.9rem; margin: 0; }
+.demo-cred dt { font-size: 0.8rem; font-weight: 600; }
+.demo-cred dd { margin: 0; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 0.9rem; user-select: all; overflow-wrap: anywhere; }
+.demo-cred-light { background: #fdecc8; color: #0b1f2a; }
+.demo-cred-light dt, .demo-cred-light h2 { color: #4b616b; }
+.demo-cred-dark { background: #14303e; color: #eef3f1; }
+.demo-cred-dark dt, .demo-cred-dark h2 { color: #c9d7d3; }
