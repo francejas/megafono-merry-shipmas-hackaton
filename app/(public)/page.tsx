@@ -1,10 +1,7 @@
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { PublicShell, whatsappLink } from '@/app/public-shell';
-import { CATEGORIES, goesToChannel, type Category } from '@/src/domain/categories';
-import { categoryLabel } from '@/src/domain/texts';
 import { listPublicEntries } from '@/src/reports/public';
-import { CATEGORY_TONE, GLYPH, TONE_COLOR, type Tone } from './category-style';
 import { ChatDemo } from './chat-demo';
 import { ReportsMap } from './map-loader';
 import type { MapPin } from './map';
@@ -73,23 +70,11 @@ const FEATURES: { title: string; text: string; snippet: string }[] = [
   },
 ];
 
-const TONES: { tone: Tone; title: string }[] = [
-  { tone: 'seguridad', title: 'Seguridad' },
-  { tone: 'ciudad', title: 'La ciudad' },
-  { tone: 'vecinos', title: 'Entre vecinos' },
-];
-
 const BACKSTAGE = [
   'Un equipo de admins revisa cada foto antes de mostrarla y le pone marca de agua.',
   'Lo urgente les llega como notificación al instante, con un panel para moderar y responder.',
   'Cada vecino puede mandar hasta 5 reportes por día, para que el mapa no se llene de ruido.',
 ];
-
-// La leyenda muestra "Robo" una sola vez: solo moto y auto salen al grupo.
-function legendLabel(c: Category) {
-  return c === 'robo' ? 'Robo' : categoryLabel(c);
-}
-const toGroup = (c: Category) => (c === 'robo' ? goesToChannel(c, 'moto') : goesToChannel(c));
 
 export default function HomePage() {
   const wa = whatsappLink();
@@ -153,38 +138,13 @@ export default function HomePage() {
 
       <section id="mapa" className="band band-map" aria-labelledby="map-title">
         <div className="map-intro">
-          <div>
-            <h2 id="map-title" className="display section-title">
-              El mapa, en vivo
-            </h2>
-            <p>Reportes de los vecinos. Tocá un pin para ver el detalle; los grises ya se resolvieron.</p>
-          </div>
-          <div className="legend" role="group" aria-label="Qué se puede reportar">
-            {TONES.map(({ tone, title }) => (
-              <div key={tone} className="legend-group">
-                <h3>{title}</h3>
-                <ul>
-                  {CATEGORIES.filter((c) => CATEGORY_TONE[c] === tone).map((c) => (
-                    <li key={c}>
-                      <span className="dot" style={{ '--pin': TONE_COLOR[tone] } as React.CSSProperties} aria-hidden="true">
-                        {GLYPH[c]}
-                      </span>
-                      {legendLabel(c)}
-                      {toGroup(c) && (
-                        <span className="to-group" title="También sale al grupo de avisos">
-                          <span className="sr-only">(también sale al grupo de avisos)</span>
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-            <p className="legend-note">
-              <span className="to-group" aria-hidden="true" /> También sale al grupo de avisos de WhatsApp (robos:
-              solo moto y auto).
-            </p>
-          </div>
+          <h2 id="map-title" className="display section-title">
+            El mapa, en vivo
+          </h2>
+          <p>
+            Lo que reportaron los vecinos. Elegí un tipo o un período, o tocá un reporte de la lista para verlo en el
+            mapa. Los grises ya se resolvieron.
+          </p>
         </div>
         <div className="map-frame">
           <Suspense fallback={<div className="map-loading">Cargando mapa…</div>}>
