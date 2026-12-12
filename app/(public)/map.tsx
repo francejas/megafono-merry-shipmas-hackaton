@@ -38,9 +38,10 @@ export type MapPin = {
   resolved: boolean;
   createdAt: string;
 };
-type Props = { pins: MapPin[]; compact?: boolean };
+/** `embedded`: el mapa está dentro de una página que se scrollea; la rueda no hace zoom para no atrapar el scroll. */
+type Props = { pins: MapPin[]; compact?: boolean; embedded?: boolean };
 
-export default function ReportsMap({ pins, compact = false }: Props) {
+export default function ReportsMap({ pins, compact = false, embedded = false }: Props) {
   const [cat, setCat] = useState<Category | 'all'>('all');
   const [range, setRange] = useState<(typeof RANGES)[number]['id']>('all');
   // Fijo durante la vida del mapa: el filtro "últimas 24 h" no cambia solo mientras mirás.
@@ -83,7 +84,7 @@ export default function ReportsMap({ pins, compact = false }: Props) {
           <output>{shown.length === 1 ? '1 reporte' : `${shown.length} reportes`}</output>
         </div>
       )}
-      <MapContainer center={center} zoom={compact ? 16 : 13} scrollWheelZoom={!compact} className="leaflet-host">
+      <MapContainer center={center} zoom={compact ? 16 : 13} scrollWheelZoom={!compact && !embedded} className="leaflet-host">
         <TileLayer
           attribution="© OpenStreetMap"
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"

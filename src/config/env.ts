@@ -62,6 +62,9 @@ const baseSchema = z.object({
   DEBOUNCE_SECONDS: z.coerce.number().int().positive().default(20),
   TZ_DISPLAY: z.string().min(1).default('America/Argentina/Buenos_Aires'),
   CHANNEL_JID: optionalString,
+  // Número público del bot, solo dígitos con código de país (ej. 5492231234567), para el botón "Reportar por
+  // WhatsApp" de la web (wa.me). Sin él, la web no muestra ese botón.
+  PUBLIC_WHATSAPP_NUMBER: z.string().regex(/^\d{8,15}$/).optional(),
 });
 
 function buildSchema(skipProductionChecks: boolean) {
