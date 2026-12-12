@@ -67,8 +67,9 @@ const baseSchema = z.object({
   PUBLIC_WHATSAPP_NUMBER: z.string().regex(/^\d{8,15}$/).optional(),
   // Cuenta de prueba para el jurado, que la web muestra a la vista en la home y en el login. OJO: es un admin
   // completo y queda pública. Sacar las dos variables (y borrar la cuenta) apenas termine la evaluación.
-  DEMO_ADMIN_EMAIL: optionalString,
-  DEMO_ADMIN_PASSWORD: optionalString,
+  // trim: cargadas con `... | vercel env add` desde PowerShell pueden traer el salto de línea final.
+  DEMO_ADMIN_EMAIL: z.string().trim().min(1).optional(),
+  DEMO_ADMIN_PASSWORD: z.string().trim().min(1).optional(),
 });
 
 function buildSchema(skipProductionChecks: boolean) {
