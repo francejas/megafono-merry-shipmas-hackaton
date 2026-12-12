@@ -96,21 +96,15 @@ Las cargás vos en Settings, Environment Variables. Neon y Blob cargan las suyas
 
 ### Worker en la PC contra producción
 
-Creá `.env.produccion` en la raíz (está en `.gitignore`) con lo mismo que la web más:
-
-- `DATABASE_URL` y `DATABASE_URL_UNPOOLED` de Neon (Storage, tu base, pestaña `.env.local` en Vercel);
-- `BLOB_READ_WRITE_TOKEN` del store de Blob (Storage, tu store, pestaña `.env.local`);
-- `PUBLIC_BASE_URL=https://megafono-mdp.vercel.app`: el worker arma con ella los links que le manda al vecino.
-
-Después:
+Los scripts `*:prod` corren con las variables de Production de Vercel (`vercel env run -e production`): no hace falta un `.env` aparte. Necesitan la CLI de Vercel (`npm i -g vercel`), `vercel login` y el repo vinculado (`vercel link --project megafono-mdp`). Las variables que cargues a mano en Vercel tienen que ser de tipo "Encrypted", no "Sensitive": la CLI no puede leer las sensibles y el worker diría que falta esa variable.
 
 ```bash
-npm run db:migrate:prod                               # crea las tablas en Neon (una vez, y después de cada migración nueva)
+npm run db:migrate:prod                               # crea las tablas en Neon (después de cada migración nueva)
 npm run admin:create:prod -- <email> <contraseña>     # un admin por persona; mínimo 10 caracteres
 npm run worker:prod                                   # dejalo corriendo
 ```
 
-La sesión de WhatsApp del grupo de avisos vive en la tabla `baileys_auth`: en una base nueva se escanea el QR otra vez desde Ajustes, en el panel. La comunidad y su grupo de avisos se crean desde ese mismo celular vinculado, que tiene que ser admin del grupo para publicar. Con el grupo creado, `npm run channel:targets:prod` lista los JID: copiá el del grupo de avisos en `CHANNEL_JID` de Vercel y de `.env.produccion`, redeployá y reiniciá el worker.
+La sesión de WhatsApp del grupo de avisos vive en la tabla `baileys_auth`: en una base nueva se escanea el QR otra vez desde Ajustes, en el panel. La comunidad y su grupo de avisos se crean desde ese mismo celular vinculado, que tiene que ser admin del grupo para publicar. Con el grupo creado, `npm run channel:targets:prod` lista los JID: cargá el del grupo de avisos como `CHANNEL_JID` en Vercel, redeployá y reiniciá el worker.
 
 Neon Free da 100 horas de cómputo por mes. Con el worker prendido todo el día, la base no se suspende y gasta unas 6 horas por día a 0,25 CU: alcanza para dos semanas. Dejá el tamaño máximo de cómputo de Neon en 0,25 CU.
 
