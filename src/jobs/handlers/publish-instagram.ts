@@ -4,7 +4,6 @@ import { copy } from '@/src/bot/copy';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import { publications, type Publication } from '@/src/db/schema';
-import { notifyEvent } from '@/src/events/notify';
 import { INSTAGRAM_QUEUE_OPTIONS } from '@/src/jobs/boss';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
 import {
@@ -32,13 +31,6 @@ export type PublishInstagramDeps = InstagramDeps & NotifyNeighborDeps;
 /** Selección de imágenes según el formato: post e historia, la primera; carrusel, las primeras 10. */
 export function pickImageKeys(format: InstagramFormat, keys: string[]): string[] {
   return format === 'carousel' ? keys.slice(0, CAROUSEL_MAX) : keys.slice(0, 1);
-}
-
-async function setState(pub: Publication, set: Partial<typeof publications.$inferInsert>): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx.update(publications).set(set).where(eq(publications.id, pub.id));
-    await notifyEvent(tx, { type: 'publication.updated', reportId: pub.reportId, publicationId: pub.id });
-  });
 }
 
 async function markPublished(pub: Publication, mediaId: string | null, deps: PublishInstagramDeps): Promise<void> {
@@ -72,12 +64,13 @@ export async function runPublishInstagram(
 ): Promise<void> {
   const [pub] = await db.select().from(publications).where(eq(publications.id, publicationId));
   if (!pub || pub.target !== 'instagram' || pub.status === 'published' || pub.status === 'failed') return;
+  // Si el panel la dio por trabada entre la lectura y este reclamo, no se publica: ya puede haber otra en curso.
+  if (pub.status === 'queued' && !(await transition(db, pub.id, ['queued'], 'publishing'))) return;
   const format = pub.format as InstagramFormat;
+  const fail = (error: string) => db.transaction((tx) => transition(tx, pub.id, ['publishing'], 'failed', { error }));
 
   let mediaId: string | null;
   try {
-    if (pub.status === 'queued') await setState(pub, { status: 'publishing', error: null });
-
     if (pub.containerId && (await getContainerStatus(pub.containerId, deps)) === 'PUBLISHED') {
       // Meta ya lo publicó en un intento anterior.
       mediaId = pub.externalId;
@@ -106,7 +99,7 @@ export async function runPublishInstagram(
     if (isTransientInstagram(err) || isTransient(err)) {
       if (!deps.lastAttempt) throw err;
       console.error('[publish-instagram] error transitorio en el último intento', { publicationId, error: describeError(err) });
-      await setState(pub, { status: 'failed', error: UNCONFIRMED_ERROR });
+      await fail(UNCONFIRMED_ERROR);
       return;
     }
     // Solo el mensaje de Meta (InstagramError, sin el token) llega al panel. Cualquier otro error puede traer
@@ -114,7 +107,7 @@ export async function runPublishInstagram(
     const isGraph = err instanceof InstagramError;
     const message = isGraph ? err.message.slice(0, ERROR_MAX) : INSTAGRAM_INTERNAL_ERROR;
     console.error('[publish-instagram] falló', { publicationId, error: isGraph ? message : describeError(err) });
-    await setState(pub, { status: 'failed', error: message });
+    await fail(message);
     return;
   }
   await markPublished(pub, mediaId, deps);
