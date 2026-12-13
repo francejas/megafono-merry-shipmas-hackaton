@@ -1,3 +1,4 @@
+import type { WaButton } from '@/src/channels/whatsapp/client';
 import { needsNoIntervene, type Category } from '@/src/domain/categories';
 import { NO_INTERVENE, categoryLabel } from '@/src/domain/texts';
 
@@ -12,9 +13,7 @@ export type ConfirmationDraft = {
   originalText: string;
 };
 
-export type ConsentOptions = { hasName: boolean; asksContact: boolean };
 export type PlateQueryMatch = { zone: string; when: string };
-export type ConsentButton = { id: string; title: string };
 
 const DENUNCIA_URL = 'https://seguridad.gba.gob.ar';
 
@@ -47,29 +46,23 @@ export const copy = {
     return lines.join('\n');
   },
 
-  consentQuestion: (opts: ConsentOptions): { text: string; buttons: ConsentButton[] } => {
-    const buttons: ConsentButton[] = opts.hasName
-      ? [
-          { id: 'consent_with_name', title: 'Sí, con mi nombre' },
-          { id: 'consent_without_name', title: 'Sí, sin mi nombre' },
-          { id: 'consent_no', title: 'No publicar' },
-        ]
-      : [
-          { id: 'consent_yes', title: 'Sí, publicar' },
-          { id: 'consent_no', title: 'No' },
-        ];
-    let text = opts.hasName
-      ? '¿Podemos publicar tu mensaje tal cual lo escribiste? Trae tu nombre: ¿lo dejamos o lo sacamos?'
-      : '¿Podemos publicar tu mensaje tal cual lo escribiste?';
-    if (opts.asksContact) {
-      text += ' Además, ¿querés que tu WhatsApp aparezca como contacto?';
-      buttons.push(
-        { id: 'contact_yes', title: 'Mostrar mi WhatsApp' },
-        { id: 'contact_no', title: 'No mostrar WhatsApp' },
-      );
-    }
-    return { text, buttons };
-  },
+  consentQuestion: (hasName: boolean): { text: string; buttons: WaButton[] } =>
+    hasName
+      ? {
+          text: '¿Podemos publicar tu mensaje tal cual lo escribiste? Trae tu nombre: ¿lo dejamos o lo sacamos?',
+          buttons: [
+            { id: 'consent_with_name', title: 'Sí, con mi nombre' },
+            { id: 'consent_without_name', title: 'Sí, sin mi nombre' },
+            { id: 'consent_no', title: 'No publicar' },
+          ],
+        }
+      : {
+          text: '¿Podemos publicar tu mensaje tal cual lo escribiste?',
+          buttons: [
+            { id: 'consent_yes', title: 'Sí, publicar' },
+            { id: 'consent_no', title: 'No' },
+          ],
+        },
 
   contactQuestion: () => '¿Querés que tu WhatsApp aparezca como contacto en la publicación?',
 

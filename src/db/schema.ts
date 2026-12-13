@@ -12,6 +12,9 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { Category } from '@/src/domain/categories';
+import type { ConvDraft } from '@/src/domain/conversation';
+import type { Extraction } from '@/src/llm/schema';
 
 // Columnas enumeradas: `text` tipado con uniones TS (sin enums de Postgres).
 export type Channel = 'whatsapp' | 'instagram' | 'messenger';
@@ -34,7 +37,6 @@ export type PublicationStatus = 'queued' | 'publishing' | 'published' | 'failed'
 export type PlateMatchKind = 'exact' | 'possible';
 
 export type MessageLocation = { lat: number; lng: number; name?: string; address?: string };
-export type ReportVehicle = Record<string, unknown>;
 
 const id = () => uuid('id').primaryKey().defaultRandom();
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -69,7 +71,7 @@ export const conversations = pgTable(
       .references(() => contacts.id, { onDelete: 'cascade' }),
     channel: text('channel').$type<Channel>().notNull(),
     state: text('state').$type<ConversationState>().notNull().default('idle'),
-    draft: jsonb('draft').$type<Record<string, unknown>>(),
+    draft: jsonb('draft').$type<ConvDraft>(),
     correctionCount: integer('correction_count').notNull().default(0),
     failedAttempts: integer('failed_attempts').notNull().default(0),
     botPausedUntil: tstz('bot_paused_until'),
@@ -111,7 +113,7 @@ export const reports = pgTable(
     contactId: uuid('contact_id')
       .notNull()
       .references(() => contacts.id),
-    category: text('category').notNull(),
+    category: text('category').$type<Category>().notNull(),
     subtype: text('subtype'),
     status: text('status').$type<ReportStatus>().notNull().default('visible'),
     occurredAt: tstz('occurred_at'),
@@ -124,7 +126,7 @@ export const reports = pgTable(
     originalText: text('original_text'),
     originalConsent: text('original_consent').$type<OriginalConsent>(),
     contactPublicConsent: boolean('contact_public_consent').notNull().default(false),
-    vehicle: jsonb('vehicle').$type<ReportVehicle>(),
+    vehicle: jsonb('vehicle').$type<Extraction['vehicle']>(),
     plateNormalized: text('plate_normalized'),
     sensitive: boolean('sensitive').notNull().default(false),
     sensitiveReasons: text('sensitive_reasons').array().notNull().default([]),

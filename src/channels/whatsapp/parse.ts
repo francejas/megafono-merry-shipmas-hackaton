@@ -18,17 +18,32 @@ export type InboundMessage = {
   timestamp: Date;
   kind: MessageKind;
   text?: string;
-  mediaId?: string;
-  mimeType?: string;
   location?: MessageLocation;
-  buttonId?: string;
   /** Mensaje completo tal como llegó de Meta. */
   raw: unknown;
 };
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
+
+/** Lo que tocó el vecino. Las listas ya no se mandan, pero una vieja todavía se puede contestar. */
+function replyOf(m: Obj): Obj {
+  const { button_reply, list_reply } = obj(m.interactive);
+  return isObj(button_reply) ? button_reply : obj(list_reply);
+}
+
+/** Id del botón (o fila de lista, o botón de plantilla) que tocó el vecino, de un mensaje tal como llegó de Meta. */
+export function buttonIdOf(raw: unknown): string | undefined {
+  const m = obj(raw);
+  return str(replyOf(m).id) ?? str(obj(m.button).payload);
+}
+
+/** Id para descargar el archivo de un audio, una imagen o un video. */
+export function mediaIdOf(raw: unknown, kind: MessageKind): string | undefined {
+  return str(obj(obj(raw)[kind]).id);
+}
 
 /** Datos de un vecino del bloque `contacts`, indexados por su número y por su BSUID. */
 type ContactInfo = { name?: string; waId?: string; userId?: string };
@@ -52,22 +67,12 @@ function parseMessage(m: Obj, contacts: Map<string, ContactInfo>): InboundMessag
   };
 
   switch (m.type) {
-    case 'text': {
-      const body = isObj(m.text) ? str(m.text.body) : undefined;
-      return { ...base, kind: 'text', text: body };
-    }
+    case 'text':
+      return { ...base, kind: 'text', text: str(obj(m.text).body) };
     case 'audio':
     case 'image':
-    case 'video': {
-      const media = isObj(m[m.type]) ? (m[m.type] as Obj) : {};
-      return {
-        ...base,
-        kind: m.type,
-        mediaId: str(media.id),
-        mimeType: str(media.mime_type),
-        text: m.type === 'audio' ? undefined : str(media.caption),
-      };
-    }
+    case 'video':
+      return { ...base, kind: m.type, text: m.type === 'audio' ? undefined : str(obj(m[m.type]).caption) };
     case 'location': {
       const loc = isObj(m.location) ? m.location : null;
       if (!loc || typeof loc.latitude !== 'number' || typeof loc.longitude !== 'number') return null;
@@ -78,24 +83,12 @@ function parseMessage(m: Obj, contacts: Map<string, ContactInfo>): InboundMessag
       if (address) location.address = address;
       return { ...base, kind: 'location', location };
     }
-    case 'interactive': {
-      const inter = isObj(m.interactive) ? m.interactive : {};
-      const reply = isObj(inter.button_reply)
-        ? inter.button_reply
-        : isObj(inter.list_reply)
-          ? inter.list_reply
-          : null;
-      const buttonId = reply ? str(reply.id) : undefined;
-      if (!reply || !buttonId) return null;
-      return { ...base, kind: 'button', buttonId, text: str(reply.title) };
-    }
+    case 'interactive':
+      return buttonIdOf(m) ? { ...base, kind: 'button', text: str(replyOf(m).title) } : null;
     case 'button': {
       // Respuesta a botón de plantilla.
-      const btn = isObj(m.button) ? m.button : null;
-      if (!btn) return null;
-      const buttonId = str(btn.payload) ?? str(btn.text);
-      if (!buttonId) return null;
-      return { ...base, kind: 'button', buttonId, text: str(btn.text) };
+      const text = str(obj(m.button).text);
+      return buttonIdOf(m) || text ? { ...base, kind: 'button', text } : null;
     }
     default:
       return null; // sticker, document, reaction, unsupported…

@@ -114,7 +114,7 @@ describe('botones que acepta el runner', () => {
   it.each([
     ['list_reply', { type: 'interactive', interactive: { type: 'list_reply', list_reply: { id: 'confirm' } } }, 'awaiting_consent'],
     ['plantilla con payload', { type: 'button', button: { payload: 'confirm', text: 'Sí' } }, 'awaiting_consent'],
-    // parse.ts sí usa el texto como id; el runner lo ignora y marca el mensaje como procesado.
+    // Sin payload no hay id: el runner lo ignora y marca el mensaje como procesado.
     ['plantilla solo con texto', { type: 'button', button: { text: 'confirm' } }, 'awaiting_confirmation'],
   ])('%s', async (_case, raw, state) => {
     await receive('text', {});
@@ -142,7 +142,7 @@ describe('cola del panel', () => {
         ] as const
       ).map(([summary, status, urgent, created, approved]) => ({
         contactId,
-        category: 'robo',
+        category: 'robo' as const,
         summary,
         status,
         urgent,
@@ -158,7 +158,7 @@ describe('cola del panel', () => {
 
   it('muestra 50 y avisa si hay más; mediaCount no cuenta los excluidos', async () => {
     const rows = (n: number, status: 'visible' | 'approved') =>
-      Array.from({ length: n }, (_, i) => ({ contactId, category: 'robo', status, urgent: status === 'visible', createdAt: at(i) }));
+      Array.from({ length: n }, (_, i) => ({ contactId, category: 'robo' as const, status, urgent: status === 'visible', createdAt: at(i) }));
     const inserted = await db.insert(reports).values([...rows(51, 'visible'), ...rows(50, 'approved')]).returning();
     const newest = inserted[50]!.id;
     await db.insert(reportMedia).values([

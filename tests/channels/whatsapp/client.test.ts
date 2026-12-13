@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { contactRecipient, createWhatsAppClient, isBsuid } from '@/src/channels/whatsapp/client';
+import { describeError } from '@/src/errors';
 import { isTransient } from '@/src/reports/runner';
 
 vi.mock('@/src/config/env', async (orig) => {
@@ -70,7 +71,7 @@ describe('WhatsAppClient', () => {
     expect(sent(fetch)).not.toHaveProperty('recipient');
   });
 
-  it('sendButtons con hasta 3 arma botones de respuesta', async () => {
+  it('sendButtons arma botones de respuesta', async () => {
     const { fetch, client } = setup();
     await client.sendButtons('549', 'ok?', [
       { id: 'confirm', title: 'Confirmar' },
@@ -81,24 +82,6 @@ describe('WhatsAppClient', () => {
     expect(p.interactive.action.buttons).toEqual([
       { type: 'reply', reply: { id: 'confirm', title: 'Confirmar' } },
       { type: 'reply', reply: { id: 'correct', title: 'Corregir' } },
-    ]);
-  });
-
-  it('un 4º botón pasa a lista', async () => {
-    const { fetch, client } = setup();
-    await client.sendButtons('549', 'ok?', [
-      { id: 'consent_yes', title: 'a' },
-      { id: 'consent_no', title: 'b' },
-      { id: 'contact_yes', title: 'c' },
-      { id: 'contact_no', title: 'd' },
-    ]);
-    const p = sent(fetch);
-    expect(p.interactive.type).toBe('list');
-    expect(p.interactive.action.sections[0].rows.map((r: { id: string }) => r.id)).toEqual([
-      'consent_yes',
-      'consent_no',
-      'contact_yes',
-      'contact_no',
     ]);
   });
 
@@ -114,12 +97,13 @@ describe('WhatsAppClient', () => {
     });
   });
 
-  it('un error no 2xx incluye status y mensaje de Meta, nunca el token', async () => {
-    const { client } = setup(() => json({ error: { message: 'Invalid parameter' } }, 400));
+  it('un error no 2xx incluye status y mensaje de Meta, nunca el token; en el log va solo el código de Meta', async () => {
+    const { client } = setup(() => json({ error: { message: 'Invalid parameter', code: 131047 } }, 400));
     const err = (await client.sendText('549', 'x').catch((e: Error) => e)) as Error;
     expect(err.message).toContain('400');
     expect(err.message).toContain('Invalid parameter');
     expect(err.message).not.toContain('SECRET-TOKEN');
+    expect(describeError(err)).toBe('WhatsAppApiError (131047)');
   });
 
   it('downloadMedia pide la url y luego los bytes con Bearer', async () => {

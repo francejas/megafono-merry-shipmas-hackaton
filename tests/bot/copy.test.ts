@@ -36,27 +36,14 @@ describe('copy', () => {
   });
 
   it('consentQuestion con nombre: 3 botones; sin nombre: 2', () => {
-    const ids = (hasName: boolean) =>
-      copy.consentQuestion({ hasName, asksContact: false }).buttons.map((b) => b.id);
+    const ids = (hasName: boolean) => copy.consentQuestion(hasName).buttons.map((b) => b.id);
     expect(ids(true)).toEqual(['consent_with_name', 'consent_without_name', 'consent_no']);
     expect(ids(false)).toEqual(['consent_yes', 'consent_no']);
   });
 
-  it('asksContact suma botones y pregunta de contacto', () => {
-    const q = copy.consentQuestion({ hasName: false, asksContact: true });
-    expect(q.buttons.map((b) => b.id)).toEqual([
-      'consent_yes', 'consent_no', 'contact_yes', 'contact_no',
-    ]);
-    expect(q.text).toContain('WhatsApp');
-  });
-
   it('títulos de botones ≤ 20 caracteres', () => {
-    for (const hasName of [true, false]) {
-      for (const asksContact of [true, false]) {
-        for (const b of copy.consentQuestion({ hasName, asksContact }).buttons) {
-          expect(b.title.length).toBeLessThanOrEqual(20);
-        }
-      }
+    for (const b of [true, false].flatMap((hasName) => copy.consentQuestion(hasName).buttons)) {
+      expect(b.title.length).toBeLessThanOrEqual(20);
     }
   });
 
@@ -118,7 +105,7 @@ describe('copy', () => {
   it('ningún texto menciona "Robos MDP"', () => {
     const all = [
       copy.emergency911(), copy.askMissing(['a']), copy.confirmationCard(draft),
-      copy.consentQuestion({ hasName: true, asksContact: true }).text,
+      copy.consentQuestion(true).text,
       copy.published('u', { category: 'robo' }), copy.menu(), copy.dailyLimit(),
       copy.plateQueryResult(null), copy.plateMatchNotice('z', 'w'),
       copy.handoffAck(), copy.didNotUnderstand(),

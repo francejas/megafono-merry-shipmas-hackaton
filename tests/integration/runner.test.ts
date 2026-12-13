@@ -32,7 +32,6 @@ function fakeWa() {
     sendButtons: async (to, text, buttons) => (
       calls.push({ method: 'sendButtons', to, text, buttons: buttons.map((b) => b.id) }), `wamid.out${++n}`
     ),
-    sendList: async (to, text) => (calls.push({ method: 'sendList', to, text }), `wamid.out${++n}`),
     sendTemplate: async (to, name) => (calls.push({ method: 'sendTemplate', to, text: name }), `wamid.out${++n}`),
     downloadMedia: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/ogg' })),
   };
@@ -95,14 +94,16 @@ async function inbound(kind: 'text' | 'audio' | 'location', fields: Partial<type
   return m;
 }
 const say = (text: string) => inbound('text', { text }, { type: 'text', text: { body: text } });
-async function press(id: ButtonId) {
-  await db.insert(messages).values({
+const tap = (id: ButtonId) =>
+  db.insert(messages).values({
     conversationId: convId,
     direction: 'in',
     externalId: `wamid.in${++seq}`,
     kind: 'button',
     raw: { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id, title: id } } },
   });
+async function press(id: ButtonId) {
+  await tap(id);
   await run();
 }
 const getConv = async () => (await db.select().from(conversations).where(eq(conversations.id, convId)))[0];
@@ -304,6 +305,15 @@ describe('runConversation', () => {
     expect(w.calls[0].text).toContain('admin');
   });
 
+  it('lo que sigue a un handoff en la misma tanda queda procesado, sin IA ni respuesta', async () => {
+    await tap('admin');
+    await say('¿me leen?');
+    await run();
+    expect(ext).not.toHaveBeenCalled();
+    expect(w.calls.map((c) => c.text)).toEqual([expect.stringContaining('un admin te va a contestar')]);
+    expect((await db.select().from(messages)).every((m) => m.processedAt !== null)).toBe(true);
+  });
+
   it('resolved marca como resuelto el último reporte activo del contacto', async () => {
     await publish();
     const [report] = await allReports();
@@ -446,13 +456,7 @@ describe('atomicidad y reintentos (I-1)', () => {
     await say('Me robaron la bici en Güemes');
     await run();
     await press('confirm');
-    await db.insert(messages).values({
-      conversationId: convId,
-      direction: 'in',
-      externalId: 'wamid.consent',
-      kind: 'button',
-      raw: { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'consent_yes' } } },
-    });
+    await tap('consent_yes');
     // En el evento del consentimiento now() se llama 1 vez al crear el reporte y 1 al marcar processedAt:
     // la 2ª llamada ocurre con el reporte ya insertado y dentro de la transacción.
     let calls = 0;
@@ -685,6 +689,29 @@ describe('menú numerado y consulta de patente (R30)', () => {
     await run();
     expect(ext).not.toHaveBeenCalled();
     expect((await getConv()).state).toBe('handoff');
+  });
+
+  it.each([
+    ['"1" con un borrador a medias', 'awaiting_info', '1'],
+    ['una fila en idle que quedó con el borrador anterior', 'idle', null],
+  ] as const)('%s: el reporte nuevo no arrastra nada del viejo', async (_case, state, reply) => {
+    ext.mockResolvedValueOnce(X({ missingFields: ['when'] }));
+    await say('Me robaron la bici en Güemes');
+    await run();
+    await showMenu();
+    await db.update(conversations).set({ state }).where(eq(conversations.id, convId));
+    if (reply) {
+      await say(reply);
+      await run();
+    }
+    ext.mockResolvedValue(X({ category: 'pozo', summary: 'Pozo.', locationText: undefined }));
+    await say('Hay un pozo enorme');
+    await run();
+    expect(ext.mock.lastCall![0].previousDraft).toBeUndefined();
+    expect(w.calls.at(-1)!.text).not.toContain('Güemes');
+    await press('confirm');
+    await press('consent_yes');
+    expect((await allReports())[0]).toMatchObject({ originalText: 'Hay un pozo enorme', lat: null, addressText: null });
   });
 
   it('un "2" sin menú previo va a la IA como siempre', async () => {

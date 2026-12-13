@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseWhatsAppWebhook } from '@/src/channels/whatsapp/parse';
+import { buttonIdOf, mediaIdOf, parseWhatsAppWebhook } from '@/src/channels/whatsapp/parse';
 
 const load = (name: string): unknown =>
   JSON.parse(readFileSync(`tests/fixtures/whatsapp/${name}.json`, 'utf8'));
@@ -52,7 +52,7 @@ describe('parseWhatsAppWebhook', () => {
     delete value.messages[0]!.from;
     value.messages[0]!.from_user_id = 'AR.99';
     value.contacts = [{ profile: { name: 'Pepe' }, user_id: 'AR.99' }];
-    expect(parseWhatsAppWebhook(body)[0]).toMatchObject({ kind: 'button', buttonId: 'consent_yes', userId: 'AR.99', profileName: 'Pepe' });
+    expect(parseWhatsAppWebhook(body)[0]).toMatchObject({ kind: 'button', userId: 'AR.99', profileName: 'Pepe' });
   });
   it('completa el número o el BSUID que falte en el mensaje con el bloque contacts', () => {
     const { body, value } = edit('text-bsuid');
@@ -66,11 +66,13 @@ describe('parseWhatsAppWebhook', () => {
   });
   it('audio (nota de voz)', () => {
     const [m] = parseWhatsAppWebhook(load('audio'));
-    expect(m).toMatchObject({ kind: 'audio', mediaId: 'media-aud-1', mimeType: 'audio/ogg; codecs=opus' });
+    expect(m.kind).toBe('audio');
+    expect(mediaIdOf(m.raw, m.kind)).toBe('media-aud-1');
   });
   it('imagen con caption', () => {
     const [m] = parseWhatsAppWebhook(load('image'));
-    expect(m).toMatchObject({ kind: 'image', mediaId: 'media-img-1', mimeType: 'image/jpeg', text: 'Así quedó el auto' });
+    expect(m).toMatchObject({ kind: 'image', text: 'Así quedó el auto' });
+    expect(mediaIdOf(m.raw, m.kind)).toBe('media-img-1');
   });
   it('ubicación con lat/lng', () => {
     const [m] = parseWhatsAppWebhook(load('location'));
@@ -79,7 +81,8 @@ describe('parseWhatsAppWebhook', () => {
   });
   it('botón', () => {
     const [m] = parseWhatsAppWebhook(load('button'));
-    expect(m).toMatchObject({ kind: 'button', buttonId: 'consent_yes', text: 'Sí, acepto' });
+    expect(m).toMatchObject({ kind: 'button', text: 'Sí, acepto' });
+    expect(buttonIdOf(m.raw)).toBe('consent_yes');
   });
   it('list_reply cuenta como botón', () => {
     const { body, value } = edit('button');
@@ -87,7 +90,9 @@ describe('parseWhatsAppWebhook', () => {
       type: 'list_reply',
       list_reply: { id: 'opt_1', title: 'Opción 1' },
     };
-    expect(parseWhatsAppWebhook(body)[0]).toMatchObject({ kind: 'button', buttonId: 'opt_1', text: 'Opción 1' });
+    const [m] = parseWhatsAppWebhook(body);
+    expect(m).toMatchObject({ kind: 'button', text: 'Opción 1' });
+    expect(buttonIdOf(m.raw)).toBe('opt_1');
   });
   it('ignora statuses, tipos no soportados y basura', () => {
     expect(parseWhatsAppWebhook(load('status'))).toEqual([]);

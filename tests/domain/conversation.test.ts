@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  countsTowardBudget,
+  IDLE as idle,
   step,
   type BotAction,
   type ButtonId,
@@ -33,12 +33,10 @@ function xev(over: Partial<Extraction> = {}, reportsToday = 0): ConvEvent {
   return { type: 'extraction', extraction: ext(over), geocode: geo, reportsToday };
 }
 const btn = (id: ButtonId): ConvEvent => ({ type: 'button', id });
-const idle: ConvSnapshot = { state: 'idle', correctionCount: 0, failedAttempts: 0 };
 const types = (a: BotAction[]) => a.map((x) => x.type);
-const counted = (a: BotAction[]) => a.filter(countsTowardBudget).length;
 
 describe('step: caso típico', () => {
-  it('reporte completo: ficha, permiso, publicado = 3 mensajes contados (<= 4)', () => {
+  it('reporte completo: ficha, permiso y publicado', () => {
     const r1 = step(idle, xev());
     expect(types(r1.actions)).toEqual(['send_card']);
     expect(r1.next.state).toBe('awaiting_confirmation');
@@ -46,23 +44,17 @@ describe('step: caso típico', () => {
     expect(types(r2.actions)).toEqual(['ask_consent']);
     expect(r2.next.state).toBe('awaiting_consent');
     const r3 = step(r2.next, btn('consent_yes'));
-    expect(types(r3.actions)).toEqual(['create_report', 'send_published']);
-    expect(r3.next).toEqual({ state: 'idle', draft: undefined, correctionCount: 0, failedAttempts: 0 });
-    const total = counted([...r1.actions, ...r2.actions, ...r3.actions]);
-    expect(total).toBe(3);
-    expect(total).toBeLessThanOrEqual(4);
+    expect(types(r3.actions)).toEqual(['create_report']);
+    expect(r3.next).toEqual(idle);
   });
 
-  it('con faltantes: pregunta todo junto y cuenta 4', () => {
+  it('con faltantes: pregunta todo junto y después sigue igual', () => {
     const r0 = step(idle, xev({ missingFields: ['location', 'when'] }));
     expect(r0.actions).toEqual([{ type: 'ask_missing', fields: ['location', 'when'] }]);
     expect(r0.next.state).toBe('awaiting_info');
     expect(r0.next.draft?.askedMissing).toBe(true);
     const r1 = step(r0.next, xev());
     expect(types(r1.actions)).toEqual(['send_card']);
-    const r2 = step(r1.next, btn('confirm'));
-    const r3 = step(r2.next, btn('consent_yes'));
-    expect(counted([...r0.actions, ...r1.actions, ...r2.actions, ...r3.actions])).toBe(4);
   });
 
   it('pregunta faltantes una sola vez: si siguen, muestra la ficha igual', () => {
@@ -72,25 +64,20 @@ describe('step: caso típico', () => {
     expect(r1.next.state).toBe('awaiting_confirmation');
   });
 
-  it('mascota completa con contacto: <= 5 mensajes, una pregunta por vez', () => {
+  it('mascota completa con contacto: una pregunta por vez', () => {
     const r1 = step(idle, xev({ category: 'mascota' }));
     const r2 = step(r1.next, btn('confirm'));
     const r3 = step(r2.next, btn('consent_yes'));
     expect(r3.actions).toEqual([{ type: 'ask_contact' }]);
     const r4 = step(r3.next, btn('contact_yes'));
-    expect(types(r4.actions)).toEqual(['create_report', 'send_published']);
-    const total = counted([...r1.actions, ...r2.actions, ...r3.actions, ...r4.actions]);
-    expect(total).toBe(4);
-    expect(total).toBeLessThanOrEqual(5);
+    expect(types(r4.actions)).toEqual(['create_report']);
   });
 });
 
 describe('step: emergencia y límite diario', () => {
-  it('emergencyNow: primera acción send_emergency, que no cuenta', () => {
+  it('emergencyNow: la primera acción es send_emergency', () => {
     const r = step(idle, xev({ emergencyNow: true }));
-    expect(r.actions[0]).toEqual({ type: 'send_emergency' });
     expect(types(r.actions)).toEqual(['send_emergency', 'send_card']);
-    expect(countsTowardBudget(r.actions[0])).toBe(false);
   });
 
   it('reportsToday = 5 con reporte nuevo: solo send_daily_limit, estado idle', () => {
@@ -217,23 +204,9 @@ describe('step: consentimiento', () => {
     return step(c, btn('confirm')).next;
   }
 
-  it('con authorNameInText ofrece tres opciones', () => {
-    const c = step(idle, xev({ authorNameInText: 'Juan' })).next;
-    const r = step(c, btn('confirm'));
-    expect(r.actions).toEqual([
-      {
-        type: 'ask_consent',
-        options: ['consent_with_name', 'consent_without_name', 'consent_no'],
-      },
-    ]);
-  });
-
-  it('sin authorNameInText ofrece sí / no', () => {
-    const c = step(idle, xev()).next;
-    const r = step(c, btn('confirm'));
-    expect(r.actions).toEqual([
-      { type: 'ask_consent', options: ['consent_yes', 'consent_no'] },
-    ]);
+  it.each([['Juan', true], [undefined, false]])('la pregunta dice si el texto trae nombre (%s)', (authorNameInText, hasName) => {
+    const c = step(idle, xev({ authorNameInText })).next;
+    expect(step(c, btn('confirm')).actions).toEqual([{ type: 'ask_consent', hasName }]);
   });
 
   it('mascota: primero pregunta solo por el texto, no por el contacto', () => {
@@ -244,7 +217,7 @@ describe('step: consentimiento', () => {
 
   it('pozo: sin pregunta de contacto, publica tras la primera respuesta', () => {
     const r = step(toConsent({ category: 'pozo' }), btn('consent_yes'));
-    expect(types(r.actions)).toEqual(['create_report', 'send_published']);
+    expect(types(r.actions)).toEqual(['create_report']);
   });
 
   it('texto con la de contacto pendiente re-emite ask_contact', () => {
@@ -263,7 +236,7 @@ describe('step: consentimiento', () => {
       type: 'create_report',
       consent: { original: 'without_name', contactPublic: false },
     });
-    expect(r2.actions[1]).toEqual({ type: 'send_published' });
+    expect(r2.actions).toHaveLength(1);
     expect(r2.next.state).toBe('idle');
   });
 
@@ -340,14 +313,6 @@ describe('step: intents globales', () => {
     expect(types(r.actions)).toEqual(['handoff']);
     expect(r.next.state).toBe('handoff');
   });
-
-  it('countsTowardBudget: false para emergencia y acciones internas', () => {
-    expect(countsTowardBudget({ type: 'send_emergency' })).toBe(false);
-    expect(countsTowardBudget({ type: 'mark_resolved' })).toBe(false);
-    expect(countsTowardBudget({ type: 'handoff' })).toBe(false);
-    expect(countsTowardBudget({ type: 'send_menu' })).toBe(true);
-    expect(countsTowardBudget({ type: 'send_published' })).toBe(true);
-  });
 });
 
 describe('step: no entendió (R5 refinada por R29)', () => {
@@ -414,24 +379,18 @@ describe('step: menú numerado (R30)', () => {
     expect(r3.actions).toEqual([{ type: 'handoff' }]);
     expect(r3.next.state).toBe('handoff');
   });
+
+  it('1 con un borrador a medias empieza de cero', () => {
+    const info = step(step(idle, xev({ missingFields: ['when'] })).next, xev({ intent: 'unclear' })).next;
+    expect(step(info, { type: 'menu_choice', choice: 'report' }).next).toEqual(idle);
+  });
 });
 
 describe('step: inertes', () => {
-  it('llm_unavailable: sin acciones, estado igual', () => {
-    const c = step(idle, xev()).next;
-    const r = step(c, { type: 'llm_unavailable' });
-    expect(r.actions).toEqual([]);
-    expect(r.next).toEqual(c);
-  });
-
-  it('handoff y paused ignoran todo', () => {
-    for (const state of ['handoff', 'paused'] as const) {
-      const s: ConvSnapshot = { state, correctionCount: 0, failedAttempts: 0 };
-      for (const e of [xev(), btn('confirm'), xev({ intent: 'admin_request' })]) {
-        const r = step(s, e);
-        expect(r.actions).toEqual([]);
-        expect(r.next).toEqual(s);
-      }
+  it('handoff ignora todo', () => {
+    const s: ConvSnapshot = { state: 'handoff', correctionCount: 0, failedAttempts: 0 };
+    for (const e of [xev(), btn('confirm'), xev({ intent: 'admin_request' })]) {
+      expect(step(s, e)).toEqual({ next: s, actions: [] });
     }
   });
 
