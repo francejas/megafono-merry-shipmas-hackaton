@@ -74,6 +74,8 @@ export class ChannelSocket implements ChannelSender {
     if (this.stopped) return;
     try {
       const { state, saveCreds } = await loadPostgresAuthState();
+      // stop() pudo llegar durante la carga, cuando todavía no había un socket para cerrar.
+      if (this.stopped) return;
       const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: ['Megáfono', 'Chrome', '1.0.0'] });
       this.sock = sock;
       sock.ev.on('creds.update', () => {
