@@ -22,14 +22,15 @@ import {
   type MenuChoice,
 } from '@/src/domain/conversation';
 import { normalizePlate } from '@/src/domain/plates';
+import { describeError, isNetworkError } from '@/src/errors';
 import { geocode as defaultGeocode, type GeocodeResult } from '@/src/geocode/geocode';
-import { QUEUES, enqueueJob } from '@/src/jobs/boss';
+import { QUEUES } from '@/src/jobs/boss';
+import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { LlmUnavailableError, extract as defaultExtract, type ExtractInput } from '@/src/llm/extract';
 import type { Extraction } from '@/src/llm/schema';
 import type { Category } from '@/src/domain/categories';
 import { newMediaKey, type MediaStorage } from '@/src/media/storage';
 import { getMediaStorage } from '@/src/media/storage-instance';
-import { describeError } from '@/src/publish/channel/safe-error';
 import {
   answerPlateQuery,
   countReportsToday,
@@ -156,28 +157,15 @@ async function send(ctx: Ctx, text: string, buttons?: { id: ButtonId; title: str
   } catch (err) {
     // Los envíos van DESPUÉS del commit de los efectos: un fallo acá nunca reintenta el trabajo
     // (los efectos ya están guardados). El vecino puede volver a escribir.
-    console.error(
-      `[runner] no se pudo enviar el mensaje (conversationId=${ctx.conv.id})`,
-      err instanceof Error ? err.message : err,
-    );
+    console.error(`[runner] no se pudo enviar el mensaje (conversationId=${ctx.conv.id})`, describeError(err));
   }
 }
 
-/** Errores que conviene reintentar: Gemini caído (no fatal), red, 429 y 5xx de Meta. El resto es determinístico. */
+/** Errores que conviene reintentar: Gemini caído (no fatal), red (incluye timeouts), 429 y 5xx de Meta. El resto es determinístico. */
 export function isTransient(err: unknown): boolean {
   if (err instanceof LlmUnavailableError) return !err.fatal;
   if (err instanceof WhatsAppApiError) return err.status === 429 || err.status >= 500;
   return isNetworkError(err);
-}
-
-const NETWORK_CODES = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_.*)$/;
-
-/** Falla de red de fetch (undici): `TypeError: fetch failed` o una causa con código de red. Un TypeError cualquiera es un bug. */
-function isNetworkError(err: unknown): boolean {
-  if (!(err instanceof Error)) return false;
-  if (err instanceof TypeError && err.message === 'fetch failed') return true;
-  const code = (err.cause as { code?: unknown } | undefined)?.code;
-  return typeof code === 'string' && NETWORK_CODES.test(code);
 }
 
 async function downloadMedia(ctx: Ctx, m: Message): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
@@ -199,7 +187,7 @@ async function downloadMedia(ctx: Ctx, m: Message): Promise<{ bytes: Uint8Array;
     // Error permanente (404, mime no soportado...): reintentar no lo arregla. Se sigue sin el archivo.
     console.error(
       `[runner] no se pudo descargar la media (conversationId=${ctx.conv.id}, messageId=${m.id})`,
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     return null;
   }
@@ -544,18 +532,8 @@ async function processItem(ctx: Ctx, item: Item): Promise<void> {
     return applied;
   });
 
-  // Después del commit: trabajos (pg-boss queda fuera de la transacción: no se adapta el cliente de
-  // drizzle a su opción `db`, así que se encolan acá y un fallo se loguea sin reintentar el evento) y envíos.
-  for (const j of jobs) {
-    try {
-      await enqueueJob(j.queue, j.data);
-    } catch (err) {
-      console.error(
-        `[runner] no se pudo encolar ${j.queue} (conversationId=${ctx.conv.id}, data=${JSON.stringify(j.data)})`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-  }
+  // Después del commit: trabajos y envíos. Un fallo en cualquiera se loguea sin reintentar el evento.
+  await enqueueAfterCommit(jobs);
   await deliver(ctx, result.actions, scope, results);
 }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { contactRecipient, createWhatsAppClient, isBsuid } from '@/src/channels/whatsapp/client';
+import { isTransient } from '@/src/reports/runner';
 
 vi.mock('@/src/config/env', async (orig) => {
   const mod = await orig<typeof import('@/src/config/env')>();
@@ -134,6 +135,25 @@ describe('WhatsAppClient', () => {
     expect(calls).toEqual(['https://graph.facebook.com/v99.0/m1', 'https://cdn.example/file']);
     expect(r.mimeType).toBe('audio/ogg');
     expect([...r.bytes]).toEqual([9, 8]);
+  });
+
+  it('cada llamada lleva un tope de 30 s; si se corta, el error es transitorio', async () => {
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(5));
+    const hang = ((_url, init) =>
+      new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))) as typeof globalThis.fetch;
+    // La URL del archivo llega, pero la descarga queda colgada.
+    const hangOnFile: typeof globalThis.fetch = async (url, init) =>
+      String(url).endsWith('/m1') ? json({ url: 'https://cdn.example/file' }) : hang(url, init);
+
+    const errors = await Promise.all([
+      createWhatsAppClient({ fetch: hang }).sendText('549', 'hola').catch((e: unknown) => e),
+      createWhatsAppClient({ fetch: hang }).downloadMedia('m1').catch((e: unknown) => e),
+      createWhatsAppClient({ fetch: hangOnFile }).downloadMedia('m1').catch((e: unknown) => e),
+    ]);
+    expect(errors.map(isTransient)).toEqual([true, true, true]);
+    expect(spy.mock.calls).toEqual([[30_000], [30_000], [30_000], [30_000]]);
+    spy.mockRestore();
   });
 });
 

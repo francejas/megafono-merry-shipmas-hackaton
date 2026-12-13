@@ -1,7 +1,7 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { env } from '@/src/config/env';
-import { describeError } from '@/src/publish/channel/safe-error';
+import { describeError } from '@/src/errors';
 
 export const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
 

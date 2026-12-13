@@ -4,6 +4,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { db } from '@/src/db/client';
 import { reportMedia } from '@/src/db/schema';
+import { describeError } from '@/src/errors';
 import { newMediaKey } from '@/src/media/storage';
 import { getMediaStorage } from '@/src/media/storage-instance';
 import { watermarkImage } from '@/src/media/watermark';
@@ -52,7 +53,7 @@ export async function deriveReportMedia(reportId: string): Promise<void> {
         .where(and(eq(reportMedia.id, row.id), isNull(reportMedia.derivedKey)));
     } catch (err) {
       failed++;
-      console.error(`derive-media: falló (report ${reportId}, media ${row.id})`, err);
+      console.error(`derive-media: falló (report ${reportId}, media ${row.id})`, describeError(err));
     }
   }
   // Un archivo malo no frena a los demás; el error final hace que pg-boss reintente (idempotente).

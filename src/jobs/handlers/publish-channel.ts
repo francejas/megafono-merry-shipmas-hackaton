@@ -7,7 +7,7 @@ import { notifyEvent } from '@/src/events/notify';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
 import { getMediaStorage } from '@/src/media/storage-instance';
 import { nextChannelSlot } from '@/src/publish/channel/publisher';
-import { describeError } from '@/src/publish/channel/safe-error';
+import { describeError } from '@/src/errors';
 import { getFlag, getSetting } from '@/src/publish/channel/settings';
 import { channelTextForReport } from '@/src/publish/channel/text';
 import { getChannelSocket, type ChannelSender } from '@/src/publish/channel/socket';
