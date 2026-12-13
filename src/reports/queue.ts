@@ -48,7 +48,7 @@ const itemColumns = {
   sensitiveReasons: reports.sensitiveReasons,
   createdAt: reports.createdAt,
   // Solo cuenta archivos no excluidos.
-  mediaCount: sql<number>`(select count(*)::int from ${reportMedia} where ${reportMedia.reportId} = ${reports.id} and not ${reportMedia.excluded})`,
+  mediaCount: db.$count(reportMedia, and(eq(reportMedia.reportId, reports.id), eq(reportMedia.excluded, false))),
 };
 
 /** Cada pestaña pide LIMIT + 1 filas para saber si hay más de las que se muestran. */
