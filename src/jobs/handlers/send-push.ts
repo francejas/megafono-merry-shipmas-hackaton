@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { db } from '@/src/db/client';
 import { reports } from '@/src/db/schema';
-import { categoryLabel } from '@/src/domain/texts';
 import { sendPushToAdmins, type PushDeps, type PushPayload } from '@/src/push/push';
+import { labelOf } from '@/src/reports/format';
 
 export type SendPushJob =
   | { kind: 'urgent'; reportId: string }
@@ -24,7 +24,7 @@ async function buildPayload(job: SendPushJob): Promise<PushPayload | null> {
     const [r] = await db.select().from(reports).where(eq(reports.id, job.reportId));
     if (!r) return null;
     return {
-      title: `URGENTE: ${categoryLabel(r.category, r.subtype ?? undefined)}`,
+      title: `URGENTE: ${labelOf(r.category, r.subtype)}`,
       body: truncate(r.summary ?? '', BODY_MAX),
       url: `/admin/reports/${r.id}`,
       urgent: true,
@@ -36,7 +36,7 @@ async function buildPayload(job: SendPushJob): Promise<PushPayload | null> {
   if (!theft || !sighting) return null;
   const zone = sighting.addressText ?? 'Mar del Plata';
   // R31: el push lleva al reporte nuevo (el avistamiento): su "Aprobar" publica esa alerta en el Canal.
-  const label = categoryLabel(sighting.category, sighting.subtype ?? undefined);
+  const label = labelOf(sighting.category, sighting.subtype);
   return {
     title: `URGENTE: Coincidencia de patente ${theft.plateNormalized ?? ''}`.trim(),
     body: truncate(`${label} en ${zone}. Coincide con un robo reportado.`, BODY_MAX),

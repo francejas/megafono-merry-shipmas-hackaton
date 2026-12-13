@@ -3,7 +3,10 @@ import type { OriginalConsent } from '@/src/db/schema';
 
 export const NO_INTERVENE = 'No intervengas. Llamá al 911.';
 
-export const CAPTION_LIMIT = 2200;
+/** Límites de Instagram. Viven acá porque también los usa el navegador. */
+export const CAPTION_MAX = 2200;
+export const CAROUSEL_MIN = 2;
+export const CAROUSEL_MAX = 10;
 export const MAX_HASHTAGS = 30;
 
 /** Hashtags de una descripción, contados como los cuenta Instagram: `#` seguido de letras, números o `_`. */
@@ -40,22 +43,21 @@ export function categoryLabel(category: Category, subtype?: string): string {
   return category === 'robo' && subtype ? `${base} (${subtype})` : base;
 }
 
-function formatWhen(d: Date | string | undefined): string | undefined {
-  if (d === undefined) return undefined;
-  if (typeof d === 'string') return d;
+/** `dd/MM, HH:mm`. En el servidor se le pasa `env.TZ_DISPLAY`; acá no se puede leer, porque este archivo llega al navegador. */
+export function formatWhen(d: Date, timeZone = 'America/Argentina/Buenos_Aires'): string {
   return new Intl.DateTimeFormat('es-AR', {
-    timeZone: 'America/Argentina/Buenos_Aires',
+    timeZone,
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).format(d);
 }
 
-function whereWhen(r: CaptionInput): string | undefined {
-  const parts = [r.zone, formatWhen(r.occurredAt)].filter((p): p is string => !!p);
-  return parts.length ? parts.join(' · ') : undefined;
+function whereWhen(r: CaptionInput): string {
+  const when = r.occurredAt instanceof Date ? formatWhen(r.occurredAt) : r.occurredAt;
+  return [r.zone, when].filter(Boolean).join(' · ');
 }
 
 export function publishesOriginal(r: Pick<CaptionInput, 'originalConsent' | 'originalText'>): boolean {
@@ -78,10 +80,10 @@ export function buildInstagramCaption(r: CaptionInput, reportUrl: string): strin
   const original = r.originalText!;
   const withOriginal = (text: string) => joinBlocks([head, `Mensaje original:\n"${text}"`, noInt]);
   const full = withOriginal(original);
-  if (full.length <= CAPTION_LIMIT) return full;
+  if (full.length <= CAPTION_MAX) return full;
 
   const ending = `\n…\n\nTexto completo en ${reportUrl}`;
-  const room = Math.max(0, CAPTION_LIMIT - withOriginal('').length - ending.length);
+  const room = Math.max(0, CAPTION_MAX - withOriginal('').length - ending.length);
   return withOriginal(original.slice(0, room).trimEnd()) + ending;
 }
 

@@ -31,6 +31,7 @@ import {
   type MenuChoice,
 } from '@/src/domain/conversation';
 import { normalizePlate } from '@/src/domain/plates';
+import { formatWhen } from '@/src/domain/texts';
 import { describeError, isNetworkError } from '@/src/errors';
 import { geocode as defaultGeocode, type GeocodeResult } from '@/src/geocode/geocode';
 import { QUEUES } from '@/src/jobs/boss';
@@ -106,17 +107,6 @@ function buildItems(pending: Message[]): Item[] {
     else items.push({ msgs: [m] });
   }
   return items;
-}
-
-function formatWhen(d: Date): string {
-  return new Intl.DateTimeFormat('es-AR', {
-    timeZone: env.TZ_DISPLAY,
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(d);
 }
 
 function parseDate(iso: string | undefined): Date | null {
@@ -291,7 +281,7 @@ function cardReply({ extraction: x, geocode }: ConvDraft, offerAdmin: boolean, o
     category: x.category,
     subtype: x.subtype,
     summary: x.summary,
-    when: occurredAt ? formatWhen(occurredAt) : undefined,
+    when: occurredAt ? formatWhen(occurredAt, env.TZ_DISPLAY) : undefined,
     address: geocode?.label ?? x.locationText,
     vehicle: [v?.type, v?.brand, v?.model, v?.color].filter(Boolean).join(' '),
     plate: v?.plate ?? x.platesInImages[0],
@@ -385,7 +375,7 @@ async function replyTo(ctx: Ctx, a: BotAction, range: DraftRange, effects: Effec
       return effects.resolved ? { text: copy.resolvedAck() } : STATIC_REPLIES.send_did_not_understand;
     case 'answer_plate_query': {
       const match = await answerPlateQuery(a.plate);
-      const when = match?.occurredAt ? formatWhen(match.occurredAt) : 'sin fecha';
+      const when = match?.occurredAt ? formatWhen(match.occurredAt, env.TZ_DISPLAY) : 'sin fecha';
       return { text: copy.plateQueryResult(match && { zone: match.zone, when }) };
     }
     default:

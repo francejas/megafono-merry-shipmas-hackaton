@@ -3,6 +3,7 @@ import {
   NO_INTERVENE,
   buildChannelText,
   buildInstagramCaption,
+  formatWhen,
   type CaptionInput,
 } from '@/src/domain/texts';
 
@@ -15,6 +16,12 @@ const base: CaptionInput = {
   originalConsent: 'with_name',
   originalText: 'me robaron la moto!! ayuda',
 };
+
+it('formatWhen usa coma y la zona horaria pedida (por defecto, Buenos Aires)', () => {
+  const d = new Date('2026-12-10T03:05:00Z');
+  expect(formatWhen(d)).toBe('10/12, 00:05');
+  expect(formatWhen(d, 'UTC')).toBe('10/12, 03:05');
+});
 
 describe('buildInstagramCaption', () => {
   it('incluye el original textual entre comillas', () => {

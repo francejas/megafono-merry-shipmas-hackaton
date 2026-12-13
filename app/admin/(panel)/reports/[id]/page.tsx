@@ -7,8 +7,9 @@ import { getAdminContext } from '@/src/auth/guards';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import { contacts, plateMatches, publications, reportMedia, reports, type OriginalConsent } from '@/src/db/schema';
-import { channelTextForReport } from '@/src/publish/channel/text';
-import { buildInstagramCaption } from '@/src/domain/texts';
+import { isReviewed } from '@/src/domain/report-status';
+import { formatWhen } from '@/src/domain/texts';
+import { channelTextForReport, instagramCaptionForReport } from '@/src/publish/channel/text';
 import { canRetryChannel } from '@/src/reports/approve';
 import { labelOf, relativeTime } from '@/src/reports/format';
 import { LiveRefresh } from '../../live-refresh';
@@ -29,15 +30,6 @@ const STATUS_LABEL = {
   hidden: 'Oculto',
   merged: 'Unido a otro',
 } as const;
-
-const dateFmt = new Intl.DateTimeFormat('es-AR', {
-  timeZone: env.TZ_DISPLAY,
-  day: '2-digit',
-  month: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -64,21 +56,6 @@ async function ReportContent({ params }: { params: PageProps<'/admin/reports/[id
     .from(plateMatches)
     .where(or(eq(plateMatches.theftReportId, id), eq(plateMatches.sightingReportId, id)));
 
-  const category = report.category;
-  // "Copiar para Canal" está siempre disponible: goesToChannel solo decide la publicación automática al aprobar.
-  const channelText = channelTextForReport(report);
-  const instagramCaption = buildInstagramCaption(
-    {
-      category,
-      subtype: report.subtype ?? undefined,
-      summary: report.summary ?? '',
-      zone: report.addressText ?? undefined,
-      occurredAt: report.occurredAt ?? undefined,
-      originalText: report.originalText ?? undefined,
-      originalConsent: report.originalConsent,
-    },
-    `${env.PUBLIC_BASE_URL}/r/${id}`,
-  );
   const lastInstagram = pubs.find((p) => p.target === 'instagram');
   const lastChannel = pubs.find((p) => p.target === 'channel');
   const phoneDigits = contact?.phone?.replace(/\D/g, '');
@@ -119,10 +96,11 @@ async function ReportContent({ params }: { params: PageProps<'/admin/reports/[id
           excluded: m.excluded,
           foreignWatermark: m.foreignWatermark,
         }))}
-        approved={report.status === 'approved' || (report.status === 'resolved' && report.mediaApproved)}
-        channelText={channelText}
+        approved={isReviewed(report)}
+        // "Copiar para Canal" está siempre disponible: goesToChannel solo decide la publicación automática al aprobar.
+        channelText={channelTextForReport(report)}
         canRetryChannel={canRetryChannel(lastChannel)}
-        instagramCaption={instagramCaption}
+        instagramCaption={instagramCaptionForReport(report)}
         instagramConfigured={!!env.IG_USER_ID && !!env.IG_ACCESS_TOKEN}
       >
         <div className="flex flex-col gap-3">
@@ -176,7 +154,7 @@ async function ReportContent({ params }: { params: PageProps<'/admin/reports/[id
                     <p className="font-semibold">
                       {p.target === 'channel' ? 'Canal' : 'Instagram'} · {p.format} · {PUB_STATUS[p.status]}
                     </p>
-                    <p className="text-xs text-[var(--roca)]">{dateFmt.format(p.publishedAt ?? p.createdAt)}</p>
+                    <p className="text-xs text-[var(--roca)]">{formatWhen(p.publishedAt ?? p.createdAt, env.TZ_DISPLAY)}</p>
                     {p.permalink && (
                       <a
                         href={p.permalink}
