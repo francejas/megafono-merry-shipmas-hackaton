@@ -1,8 +1,6 @@
 import { env, requireEnv } from '@/src/config/env';
 import { CAPTION_MAX, CAROUSEL_MAX, CAROUSEL_MIN } from '@/src/domain/texts';
 
-export { CAPTION_MAX, CAROUSEL_MAX, CAROUSEL_MIN };
-
 /*
  * Cliente mínimo de Instagram content publishing ("Instagram API with Instagram Login", graph.instagram.com).
  * Docs: https://developers.facebook.com/docs/instagram-platform/content-publishing

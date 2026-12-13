@@ -8,9 +8,8 @@ import { notifyEvent } from '@/src/events/notify';
 import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { isReviewed } from '@/src/domain/report-status';
-import { MAX_HASHTAGS, countHashtags } from '@/src/domain/texts';
+import { CAPTION_MAX, CAROUSEL_MIN, MAX_HASHTAGS, countHashtags } from '@/src/domain/texts';
 import { HttpError, notFound, parseBody, parseId, type IdContext } from '@/src/http';
-import { CAPTION_MAX, CAROUSEL_MIN } from '@/src/publish/instagram';
 import { fetchStaleContainerStatuses, hasLiveInstagramPublication } from '@/src/publish/stale';
 import { approveInTx } from '@/src/reports/approve';
 

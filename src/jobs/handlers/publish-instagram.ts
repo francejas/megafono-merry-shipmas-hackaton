@@ -7,7 +7,6 @@ import { publications, type Publication } from '@/src/db/schema';
 import { INSTAGRAM_QUEUE_OPTIONS } from '@/src/jobs/boss';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
 import {
-  CAROUSEL_MAX,
   InstagramError,
   getContainerStatus,
   getPermalink,
@@ -16,6 +15,7 @@ import {
   type InstagramDeps,
   type InstagramFormat,
 } from '@/src/publish/instagram';
+import { CAROUSEL_MAX } from '@/src/domain/texts';
 import { describeError } from '@/src/errors';
 import { ANY_STATUS, derivedImageKeys, transition } from '@/src/publish/publications';
 import { UNCONFIRMED_ERROR } from '@/src/publish/stale';
