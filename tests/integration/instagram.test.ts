@@ -426,6 +426,18 @@ describe('el trabajo y el panel sobre la misma publicación a la vez', () => {
     expect(ig.calls).toEqual([]);
     expect(await pubOf(pub.id)).toMatchObject({ status: 'failed', error: UNCONFIRMED_ERROR });
   });
+
+  it.each([
+    { name: 'reclama', before: 'queued', set: { status: 'publishing' } },
+    { name: 'avanza con', before: 'publishing', set: { containerId: 'c1' } },
+  ] as const)('si el trabajo $name una trabada, el panel no la da por fallida y sigue bloqueando', async ({ before, set }) => {
+    const cookie = await adminCookie();
+    const { report } = await seed({ status: 'approved' });
+    const pub = await queuedPub(report.id, { status: before, updatedAt: new Date(Date.now() - 25 * 60_000) });
+    const res = await changeMidway(pub.id, set, () => call(report.id, { format: 'post', caption: 'Hola' }, cookie));
+    expect(res.status).toBe(409);
+    expect(await pubOf(pub.id)).toMatchObject({ status: 'publishing', error: null });
+  });
 });
 
 describe('orden de las imágenes (R22)', () => {

@@ -1,8 +1,8 @@
 import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import { db } from '@/src/db/client';
 import { publications } from '@/src/db/schema';
-import { notifyEvent } from '@/src/events/notify';
 import { getContainerStatus } from '@/src/publish/instagram';
+import { transition } from '@/src/publish/publications';
 import type { Tx } from '@/src/reports/repo';
 
 export const STALE_AFTER_MS = 20 * 60_000;
@@ -59,7 +59,7 @@ export async function hasLiveInstagramPublication(
   statuses: ContainerStatuses,
   deps: Pick<StaleDeps, 'now'> = {},
 ): Promise<boolean> {
-  const now = (deps.now ?? (() => new Date()))();
+  const now = deps.now?.() ?? new Date();
   const rows = await tx
     .select()
     .from(publications)
@@ -70,30 +70,17 @@ export async function hasLiveInstagramPublication(
         inArray(publications.status, ['queued', 'publishing']),
       ),
     );
+  // Se vuelve a pedir al escribir: si el trabajo avanzó después de la lectura, la fila no está trabada.
+  const stale = lt(publications.updatedAt, new Date(now.getTime() - STALE_AFTER_MS));
   let blocked = false;
   for (const p of rows) {
-    if (now.getTime() - p.updatedAt.getTime() < STALE_AFTER_MS) {
-      blocked = true;
-      continue;
-    }
-    let published = false;
-    if (p.status === 'publishing' && p.containerId) {
-      const status = statuses.get(p.containerId);
-      if (status === undefined) {
-        blocked = true;
-        continue;
-      }
-      published = status === 'PUBLISHED';
-    }
-    await tx
-      .update(publications)
-      .set(
-        published
-          ? { status: 'published', publishedAt: now, error: null }
-          : { status: 'failed', error: UNCONFIRMED_ERROR },
-      )
-      .where(eq(publications.id, p.id));
-    await notifyEvent(tx, { type: 'publication.updated', reportId, publicationId: p.id });
+    const container = p.status === 'publishing' ? p.containerId : null;
+    const status = container ? statuses.get(container) : 'SIN_CONTENEDOR';
+    const closed =
+      status === 'PUBLISHED'
+        ? await transition(tx, p.id, [p.status], 'published', { publishedAt: now }, stale)
+        : status && (await transition(tx, p.id, [p.status], 'failed', { error: UNCONFIRMED_ERROR }, stale));
+    if (!closed) blocked = true;
   }
   return blocked;
 }
