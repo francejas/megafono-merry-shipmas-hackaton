@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { db } from '@/src/db/client';
 import { reports, type PlateMatchKind, type Report } from '@/src/db/schema';
 import { plateDistance } from '@/src/domain/plates';
+import { ACTIVE_STATUSES } from '@/src/domain/report-status';
 
 export interface PlateCandidate {
   theft: Report;
@@ -9,9 +10,8 @@ export interface PlateCandidate {
 }
 
 /**
- * Busca robos activos (visible/held/approved, sin resolver) cuya patente coincide (exacta) o difiere
- * en un carácter (posible) con la del reporte. Un reporte de robo no busca: los duplicados son del plan 2.
- * Se saltean los robos del mismo contacto.
+ * Busca robos activos sin resolver cuya patente coincide (exacta) o difiere en un carácter (posible) con la del
+ * reporte. Un reporte de robo no busca: los duplicados son del plan 2. Se saltean los robos del mismo contacto.
  */
 export async function findMatches(report: Report): Promise<PlateCandidate[]> {
   if (!report.plateNormalized || report.category === 'robo') return [];
@@ -21,7 +21,7 @@ export async function findMatches(report: Report): Promise<PlateCandidate[]> {
     .where(
       and(
         eq(reports.category, 'robo'),
-        inArray(reports.status, ['visible', 'held', 'approved']),
+        inArray(reports.status, ACTIVE_STATUSES),
         isNull(reports.resolvedAt),
         isNotNull(reports.plateNormalized),
         ne(reports.contactId, report.contactId),

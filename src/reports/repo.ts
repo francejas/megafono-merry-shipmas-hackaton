@@ -15,13 +15,11 @@ import type { ConvDraft } from '@/src/domain/conversation';
 import { publicZone } from '@/src/domain/geo';
 import { scrubPublicText } from '@/src/domain/public-text';
 import { normalizePlate } from '@/src/domain/plates';
+import { ACTIVE_STATUSES, PLATE_QUERY_STATUSES, qualifiesForAutoPublish, resolvePatch } from '@/src/domain/report-status';
 import { notifyEvent } from '@/src/events/notify';
 import { isUrgent } from '@/src/domain/urgency';
-import { QUEUES, enqueueJob, type QueueName } from '@/src/jobs/boss';
+import { QUEUES, type QueueName } from '@/src/jobs/boss';
 import { getFlag } from '@/src/publish/channel/settings';
-
-/** Estados de un reporte "activo": todavía no resuelto, oculto ni unido a otro. */
-export const ACTIVE_STATUSES = ['visible', 'approved', 'held'] as const;
 
 export interface ReportConsent {
   original: 'with_name' | 'without_name' | 'no';
@@ -240,17 +238,8 @@ export async function insertReportFromDraft(
     // coincidencia si la hay; si no, el normal). Los robos conservan su push acá.
     const pushFromPlateMatch = crossesPlates && category !== 'robo';
     if (row.urgent && !pushFromPlateMatch) jobs.push({ queue: QUEUES.sendPush, data: { kind: 'urgent', reportId: row.id } });
-    // Publicación automática (opcional): robo de moto o auto, urgente, con patente y sin nada sensible sale
-    // al Canal sin aprobación, solo con texto. El reporte sigue `visible`.
-    if (
-      category === 'robo' &&
-      (row.subtype === 'moto' || row.subtype === 'auto') &&
-      row.urgent &&
-      row.plateNormalized &&
-      row.sensitiveReasons.length === 0 &&
-      row.status !== 'held' &&
-      (await getFlag('autoPublishVehicleTheft', tx))
-    ) {
+    // Publicación automática (opcional), solo con texto. El reporte sigue `visible`.
+    if (qualifiesForAutoPublish(row) && (await getFlag('autoPublishVehicleTheft', tx))) {
       const [pub] = await tx
         .insert(publications)
         .values({ reportId: row.id, target: 'channel', format: 'text', status: 'queued', publishedBy: 'auto' })
@@ -261,21 +250,6 @@ export async function insertReportFromDraft(
     return { report: row, jobs };
   }
 }
-
-/** Crea el reporte en su propia transacción y encola los trabajos después del commit. */
-export async function createReportFromDraft(
-  convId: string,
-  draft: ConvDraft,
-  consent: ReportConsent,
-  opts: CreateReportOptions = {},
-): Promise<Report> {
-  const { report, jobs } = await db.transaction((tx) => insertReportFromDraft(tx, convId, draft, consent, opts));
-  for (const j of jobs) await enqueueJob(j.queue, j.data);
-  return report;
-}
-
-/** Estados de un robo que la consulta de patente cuenta como vigente: nunca `held` (delicado) ni `resolved` (R27). */
-const PLATE_QUERY_STATUSES = ['visible', 'approved'] as const;
 
 /**
  * Robo vigente más reciente con esa patente (normalizada), o null. La zona nunca es una dirección exacta:
@@ -292,7 +266,7 @@ export async function answerPlateQuery(
     .where(
       and(
         eq(reports.category, 'robo'),
-        inArray(reports.status, [...PLATE_QUERY_STATUSES]),
+        inArray(reports.status, PLATE_QUERY_STATUSES),
         eq(reports.plateNormalized, normalized),
       ),
     )
@@ -301,11 +275,7 @@ export async function answerPlateQuery(
   return r ? { zone: publicZone(r.addressText), occurredAt: r.occurredAt } : null;
 }
 
-/**
- * Marca como resuelto el último reporte activo del contacto. Devuelve false si no hay ninguno.
- * Un `held` (delicado) no pasa a `resolved`, que es público: queda `held` con `resolvedAt`, en la cola del
- * admin y fuera del mapa. Si después el admin lo aprueba, pasa a `resolved` (R25).
- */
+/** Marca como resuelto el último reporte activo del contacto. Devuelve false si no hay ninguno. */
 export async function resolveLatestActiveReport(
   contactId: string,
   now: Date,
@@ -315,14 +285,14 @@ export async function resolveLatestActiveReport(
     .select({ id: reports.id, status: reports.status })
     .from(reports)
     .where(
-      and(eq(reports.contactId, contactId), inArray(reports.status, [...ACTIVE_STATUSES]), isNull(reports.resolvedAt)),
+      and(eq(reports.contactId, contactId), inArray(reports.status, ACTIVE_STATUSES), isNull(reports.resolvedAt)),
     )
     .orderBy(desc(reports.createdAt))
     .limit(1);
   if (!latest) return false;
   await executor
     .update(reports)
-    .set(latest.status === 'held' ? { resolvedAt: now } : { status: 'resolved', resolvedAt: now })
+    .set(resolvePatch(latest.status, now))
     .where(eq(reports.id, latest.id));
   return true;
 }

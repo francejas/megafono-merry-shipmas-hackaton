@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db } from '@/src/db/client';
 import { plateMatches, reportMedia, reports, type PlateMatchKind, type ReportStatus } from '@/src/db/schema';
+import { ACTIVE_STATUSES, APPROVED_OR_RESOLVED, PENDING_STATUSES } from '@/src/domain/report-status';
 
 export const QUEUE_LIMIT = 50;
 export const TABS = ['pendientes', 'urgentes', 'coincidencias', 'publicados'] as const;
@@ -56,14 +57,14 @@ export async function loadQueue(tab: Exclude<QueueTab, 'coincidencias'>): Promis
   const base = db.select(itemColumns).from(reports);
   const rows =
     tab === 'pendientes'
-      ? await base.where(inArray(reports.status, ['visible', 'held'])).orderBy(desc(reports.createdAt)).limit(QUEUE_LIMIT + 1)
+      ? await base.where(inArray(reports.status, PENDING_STATUSES)).orderBy(desc(reports.createdAt)).limit(QUEUE_LIMIT + 1)
       : tab === 'urgentes'
         ? await base
-            .where(and(eq(reports.urgent, true), inArray(reports.status, ['visible', 'held', 'approved'])))
+            .where(and(eq(reports.urgent, true), inArray(reports.status, ACTIVE_STATUSES)))
             .orderBy(desc(reports.createdAt))
             .limit(QUEUE_LIMIT + 1)
         : await base
-            .where(inArray(reports.status, ['approved', 'resolved']))
+            .where(inArray(reports.status, APPROVED_OR_RESOLVED))
             .orderBy(sql`${reports.approvedAt} desc nulls last`, desc(reports.createdAt))
             .limit(QUEUE_LIMIT + 1);
   return { items: rows.slice(0, QUEUE_LIMIT), more: rows.length > QUEUE_LIMIT };

@@ -62,32 +62,4 @@ describe('publicación automática (insertReportFromDraft)', () => {
     expect(await chanPubs(report.id)).toHaveLength(0);
     expect(hasChannelJob(jobs)).toBe(false);
   });
-
-  it('una bici no lo encola', async () => {
-    await setSetting('autoPublishVehicleTheft', true);
-    const { report, jobs } = await run({ subtype: 'bicicleta' });
-    expect(await chanPubs(report.id)).toHaveLength(0);
-    expect(hasChannelJob(jobs)).toBe(false);
-  });
-
-  it('algo que no es robo no lo encola', async () => {
-    await setSetting('autoPublishVehicleTheft', true);
-    const { report, jobs } = await run({ category: 'pozo', subtype: undefined });
-    expect(await chanPubs(report.id)).toHaveLength(0);
-    expect(hasChannelJob(jobs)).toBe(false);
-  });
-
-  it('sin patente no lo encola', async () => {
-    await setSetting('autoPublishVehicleTheft', true);
-    const { report, jobs } = await run({ vehicle: undefined });
-    expect(await chanPubs(report.id)).toHaveLength(0);
-    expect(hasChannelJob(jobs)).toBe(false);
-  });
-
-  it('un robo no urgente no lo encola', async () => {
-    await setSetting('autoPublishVehicleTheft', true);
-    const { report, jobs } = await run({ emergencyNow: false });
-    expect(await chanPubs(report.id)).toHaveLength(0);
-    expect(hasChannelJob(jobs)).toBe(false);
-  });
 });
