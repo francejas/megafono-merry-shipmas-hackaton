@@ -32,7 +32,6 @@ function fakeWa() {
     sendButtons: async (to, text, buttons) => (
       calls.push({ method: 'sendButtons', to, text, buttons: buttons.map((b) => b.id) }), `wamid.out${++n}`
     ),
-    sendList: async (to, text) => (calls.push({ method: 'sendList', to, text }), `wamid.out${++n}`),
     sendTemplate: async (to, name) => (calls.push({ method: 'sendTemplate', to, text: name }), `wamid.out${++n}`),
     downloadMedia: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), mimeType: 'audio/ogg' })),
   };

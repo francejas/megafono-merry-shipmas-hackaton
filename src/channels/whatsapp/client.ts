@@ -6,25 +6,19 @@ import type { ButtonId } from '@/src/domain/conversation';
  * Docs: https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages
  *       https://developers.facebook.com/docs/whatsapp/cloud-api/reference/media
  *       https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
- * Límites de mensajes interactivos: hasta 3 botones de respuesta (título <= 20), cuerpo <= 1024;
- * listas con hasta 10 filas (título <= 24) y texto del botón <= 20.
+ * Límites de mensajes interactivos: hasta 3 botones de respuesta (título <= 20), cuerpo <= 1024.
  */
 
 export interface WaButton {
   id: ButtonId;
   title: string;
 }
-export interface WaListRow {
-  id: string;
-  title: string;
-  description?: string;
-}
 
 export interface WhatsAppClient {
   /** Devuelve el wamid del mensaje enviado. */
   sendText(to: string, text: string): Promise<string>;
+  /** Hasta 3 botones. */
   sendButtons(to: string, body: string, buttons: WaButton[]): Promise<string>;
-  sendList(to: string, body: string, rows: WaListRow[]): Promise<string>;
   sendTemplate(to: string, name: string, params: string[], language?: string): Promise<string>;
   downloadMedia(mediaId: string): Promise<{ bytes: Uint8Array; mimeType: string }>;
 }
@@ -35,13 +29,9 @@ export interface WhatsAppClientDeps {
 
 /** Tope de cada llamada a la Graph API, incluida la lectura del cuerpo: una respuesta colgada no traba el trabajo. */
 const CALL_TIMEOUT_MS = 30_000;
-const MAX_BUTTONS = 3;
 const MAX_BODY = 1024;
 const MAX_TEXT = 4096;
 const MAX_BUTTON_TITLE = 20;
-const MAX_ROW_TITLE = 24;
-const MAX_ROWS = 10;
-const LIST_BUTTON_LABEL = 'Elegir opción';
 
 /**
  * Los celulares argentinos llegan en el webhook como `549` + 10 dígitos, pero la Cloud API rechaza ese
@@ -115,50 +105,17 @@ export function createWhatsAppClient(deps: WhatsAppClientDeps = {}): WhatsAppCli
     return json.messages?.[0]?.id ?? '';
   }
 
-  const client: WhatsAppClient = {
+  return {
     sendText: (to, text) => post(to, { type: 'text', text: { body: clip(text, MAX_TEXT), preview_url: true } }),
 
-    sendButtons: (to, body, buttons) => {
-      if (buttons.length > MAX_BUTTONS) {
-        return client.sendList(
-          to,
-          body,
-          buttons.map((b) => ({ id: b.id, title: b.title })),
-        );
-      }
-      return post(to, {
+    sendButtons: (to, body, buttons) =>
+      post(to, {
         type: 'interactive',
         interactive: {
           type: 'button',
           body: { text: clip(body, MAX_BODY) },
           action: {
-            buttons: buttons.map((b) => ({
-              type: 'reply',
-              reply: { id: b.id, title: clip(b.title, MAX_BUTTON_TITLE) },
-            })),
-          },
-        },
-      });
-    },
-
-    sendList: (to, body, rows) =>
-      post(to, {
-        type: 'interactive',
-        interactive: {
-          type: 'list',
-          body: { text: clip(body, MAX_BODY) },
-          action: {
-            button: LIST_BUTTON_LABEL,
-            sections: [
-              {
-                title: 'Opciones',
-                rows: rows.slice(0, MAX_ROWS).map((r) => ({
-                  id: r.id,
-                  title: clip(r.title, MAX_ROW_TITLE),
-                  ...(r.description ? { description: r.description } : {}),
-                })),
-              },
-            ],
+            buttons: buttons.map((b) => ({ type: 'reply', reply: { id: b.id, title: clip(b.title, MAX_BUTTON_TITLE) } })),
           },
         },
       }),
@@ -187,5 +144,4 @@ export function createWhatsAppClient(deps: WhatsAppClientDeps = {}): WhatsAppCli
       };
     },
   };
-  return client;
 }

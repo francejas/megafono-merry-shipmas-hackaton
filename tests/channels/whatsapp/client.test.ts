@@ -71,7 +71,7 @@ describe('WhatsAppClient', () => {
     expect(sent(fetch)).not.toHaveProperty('recipient');
   });
 
-  it('sendButtons con hasta 3 arma botones de respuesta', async () => {
+  it('sendButtons arma botones de respuesta', async () => {
     const { fetch, client } = setup();
     await client.sendButtons('549', 'ok?', [
       { id: 'confirm', title: 'Confirmar' },
@@ -82,24 +82,6 @@ describe('WhatsAppClient', () => {
     expect(p.interactive.action.buttons).toEqual([
       { type: 'reply', reply: { id: 'confirm', title: 'Confirmar' } },
       { type: 'reply', reply: { id: 'correct', title: 'Corregir' } },
-    ]);
-  });
-
-  it('un 4º botón pasa a lista', async () => {
-    const { fetch, client } = setup();
-    await client.sendButtons('549', 'ok?', [
-      { id: 'consent_yes', title: 'a' },
-      { id: 'consent_no', title: 'b' },
-      { id: 'contact_yes', title: 'c' },
-      { id: 'contact_no', title: 'd' },
-    ]);
-    const p = sent(fetch);
-    expect(p.interactive.type).toBe('list');
-    expect(p.interactive.action.sections[0].rows.map((r: { id: string }) => r.id)).toEqual([
-      'consent_yes',
-      'consent_no',
-      'contact_yes',
-      'contact_no',
     ]);
   });
 
