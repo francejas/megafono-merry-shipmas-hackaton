@@ -68,7 +68,12 @@ describe('GET /api/public/reports', () => {
     const keys = new Set<string>();
     const walk = (v: unknown) => {
       if (Array.isArray(v)) v.forEach(walk);
-      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) (keys.add(k), walk(x));
+      else if (v && typeof v === 'object') {
+        for (const [k, x] of Object.entries(v)) {
+          keys.add(k);
+          walk(x);
+        }
+      }
     };
     walk(body);
     for (const k of ['phone', 'externalId', 'external_id', 'displayName', 'display_name', 'contactId']) {

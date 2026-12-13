@@ -22,6 +22,10 @@ function memCache() {
   };
 }
 
+/** Pedidos hechos con el fetch falso. */
+const fetchCalls = (d: GeocodeDeps) =>
+  vi.mocked(d.fetch!).mock.calls as [url: string, init: { headers: Record<string, string> }][];
+
 // Reloj falso: sleep avanza el tiempo sin esperar.
 function fakeClock() {
   let t = 1_000_000;
@@ -52,7 +56,7 @@ describe('geocode', () => {
   it('arma el pedido a Google: ruta con el texto codificado, header de clave y sesgo a MDP', async () => {
     const d = deps(async () => json(googleOk()));
     await geocode('Independencia y Luro', d);
-    const [url, init] = (d.fetch as any).mock.calls[0];
+    const [url, init] = fetchCalls(d)[0]!;
     const u = new URL(String(url));
     expect(u.origin + u.pathname).toBe(
       'https://geocode.googleapis.com/v4/geocode/address/' +
@@ -86,10 +90,10 @@ describe('geocode', () => {
   it('el segundo pedido con el mismo texto sale de la caché, sin fetch', async () => {
     const d = deps(async () => json(googleOk()));
     await geocode('Independencia y Luro', d);
-    const calls = (d.fetch as any).mock.calls.length;
+    const calls = fetchCalls(d).length;
     const r = await geocode('  independencia   Y LURO ', d);
     expect(r).toMatchObject({ source: 'cache', lat: MDP.latitude });
-    expect((d.fetch as any).mock.calls.length).toBe(calls);
+    expect(fetchCalls(d).length).toBe(calls);
   });
 
   it('dos pedidos seguidos a Nominatim se separan por 1 s o más', async () => {
@@ -111,9 +115,9 @@ describe('geocode', () => {
     const d = deps(async () => json(nominatimOk()), { googleKey: null, userAgent: 'test-agent/1.0' });
     const r = await geocode('Luro 100', d);
     expect(r?.source).toBe('nominatim');
-    const calls = (d.fetch as any).mock.calls;
+    const calls = fetchCalls(d);
     expect(calls).toHaveLength(1);
-    const [url, init] = calls[0];
+    const [url, init] = calls[0]!;
     expect(String(url)).toContain('nominatim.openstreetmap.org/search');
     const u = new URL(String(url));
     expect(u.searchParams.get('bounded')).toBe('1');

@@ -2,7 +2,7 @@ import { DisconnectReason, makeWASocket, type WASocket } from 'baileys';
 import { pino } from 'pino';
 import { db } from '@/src/db/client';
 import { notifyEvent } from '@/src/events/notify';
-import { clearPostgresAuthState, usePostgresAuthState } from '@/src/publish/channel/auth-state';
+import { clearPostgresAuthState, loadPostgresAuthState } from '@/src/publish/channel/auth-state';
 import { describeError } from '@/src/publish/channel/safe-error';
 import { setSetting } from '@/src/publish/channel/settings';
 
@@ -75,7 +75,7 @@ export class ChannelSocket implements ChannelSender {
   private async connect(): Promise<void> {
     if (this.stopped) return;
     try {
-      const { state, saveCreds } = await usePostgresAuthState();
+      const { state, saveCreds } = await loadPostgresAuthState();
       const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: ['Megáfono', 'Chrome', '1.0.0'] });
       this.sock = sock;
       sock.ev.on('creds.update', () => {

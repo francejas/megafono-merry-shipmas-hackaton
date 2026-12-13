@@ -9,7 +9,7 @@ import { publishInstagram } from '@/src/jobs/handlers/publish-instagram';
 import { sendPush } from '@/src/jobs/handlers/send-push';
 
 // Un handler por cola. Las tareas siguientes agregan los suyos.
-export const handlers: Partial<Record<QueueName, WorkHandler<any, void>>> = {
+export const handlers: Partial<Record<QueueName, WorkHandler<never, void>>> = {
   [QUEUES.processConversation]: processConversation,
   [QUEUES.downloadMedia]: downloadMedia,
   [QUEUES.plateMatch]: plateMatch,

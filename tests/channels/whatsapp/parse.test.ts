@@ -82,8 +82,8 @@ describe('parseWhatsAppWebhook', () => {
     expect(m).toMatchObject({ kind: 'button', buttonId: 'consent_yes', text: 'Sí, acepto' });
   });
   it('list_reply cuenta como botón', () => {
-    const body = structuredClone(load('button')) as any;
-    body.entry[0].changes[0].value.messages[0].interactive = {
+    const { body, value } = edit('button');
+    value.messages[0]!.interactive = {
       type: 'list_reply',
       list_reply: { id: 'opt_1', title: 'Opción 1' },
     };
@@ -91,8 +91,8 @@ describe('parseWhatsAppWebhook', () => {
   });
   it('ignora statuses, tipos no soportados y basura', () => {
     expect(parseWhatsAppWebhook(load('status'))).toEqual([]);
-    const body = structuredClone(load('text')) as any;
-    body.entry[0].changes[0].value.messages[0] = { from: '1', id: 'w', timestamp: '1', type: 'sticker', sticker: {} };
+    const { body, value } = edit('text');
+    value.messages[0] = { from: '1', id: 'w', timestamp: '1', type: 'sticker', sticker: {} };
     expect(parseWhatsAppWebhook(body)).toEqual([]);
     expect(parseWhatsAppWebhook(null)).toEqual([]);
     expect(parseWhatsAppWebhook({ entry: 'x' })).toEqual([]);

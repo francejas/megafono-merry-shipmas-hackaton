@@ -5,8 +5,7 @@
 import { makeWASocket } from 'baileys';
 import { pino } from 'pino';
 import { pool } from '@/src/db/client';
-// Alias: no es un hook de React, pero el prefijo `use` dispara react-hooks/rules-of-hooks.
-import { usePostgresAuthState as loadAuthState } from '@/src/publish/channel/auth-state';
+import { loadPostgresAuthState } from '@/src/publish/channel/auth-state';
 import { describeError } from '@/src/publish/channel/safe-error';
 import { describeTargets } from '@/src/publish/channel/targets';
 
@@ -16,7 +15,7 @@ const TIMEOUT_MS = 30_000;
 class Notice extends Error {}
 
 async function main(): Promise<void> {
-  const { state, saveCreds } = await loadAuthState();
+  const { state, saveCreds } = await loadPostgresAuthState();
   // Con QR, `registered` queda en false (es del flujo por código); lo que indica el vínculo es `me`.
   if (!state.creds.me) {
     throw new Notice('No hay un celular vinculado: escaneá el QR en Ajustes del panel primero.');
