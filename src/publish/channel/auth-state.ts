@@ -20,7 +20,7 @@ function guard(what: string, err: unknown): never {
 const toStored = (v: unknown): unknown => JSON.parse(JSON.stringify(v, BufferJSON.replacer));
 const fromStored = <T>(v: unknown): T => JSON.parse(JSON.stringify(v), BufferJSON.reviver) as T;
 
-export async function usePostgresAuthState(): Promise<{
+export async function loadPostgresAuthState(): Promise<{
   state: AuthenticationState;
   saveCreds: () => Promise<void>;
 }> {
