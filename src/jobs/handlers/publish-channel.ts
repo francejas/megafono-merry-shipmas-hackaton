@@ -2,8 +2,7 @@ import { eq } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
-import { publications, reports, settings, type Publication } from '@/src/db/schema';
-import { notifyEvent } from '@/src/events/notify';
+import { publications, reports, settings } from '@/src/db/schema';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
 import { getMediaStorage } from '@/src/media/storage-instance';
 import { nextChannelSlot } from '@/src/publish/channel/publisher';
@@ -36,13 +35,6 @@ export interface PublishChannelDeps {
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
   rand?: () => number;
-}
-
-async function setState(pub: Publication, set: Partial<typeof publications.$inferInsert>): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx.update(publications).set(set).where(eq(publications.id, pub.id));
-    await notifyEvent(tx, { type: 'publication.updated', reportId: pub.reportId, publicationId: pub.id });
-  });
 }
 
 /**
@@ -107,7 +99,8 @@ export async function runPublishChannel(publicationId: string, deps: PublishChan
     // Nunca se guarda ni se loguea el mensaje crudo: un error de la base o del almacén de credenciales puede llevar secretos.
     const message = err instanceof AdminMessageError ? err.message : SEND_FAILED;
     console.error('[publish-channel] falló', { publicationId, error: describeError(err) });
-    await setState(pub, { status: 'failed', error: message });
+    // Solo si sigue `publishing`: el admin puede haberla reencolado mientras este envío estaba trabado.
+    await db.transaction((tx) => transition(tx, pub.id, ['publishing'], 'failed', { error: message }));
     return;
   }
 

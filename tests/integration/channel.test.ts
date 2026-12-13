@@ -134,6 +134,26 @@ describe('runPublishChannel', () => {
     expect(JSON.stringify(spy.mock.calls)).not.toContain(secret);
   });
 
+  it.each([
+    { name: 'falla', fails: true, after: { status: 'queued', error: null }, sends: 2 },
+    { name: 'sale', fails: false, after: { status: 'published', externalId: 'lento' }, sends: 1 },
+  ])('un envío lento que $name después de que el admin reencoló no pisa la cola ni se duplica', async ({ fails, after, sends }) => {
+    const p = await seedPub((await insertReport()).id);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { socket } = fakeSocket();
+    vi.mocked(socket.sendToChannel).mockImplementationOnce(async () => {
+      await db.update(publications).set({ status: 'queued' }).where(eq(publications.id, p.id));
+      if (fails) throw new Error('se cortó');
+      return { id: 'lento' };
+    });
+    await runPublishChannel(p.id, { ...NOSLEEP, socket });
+    expect(await pubOf(p.id)).toMatchObject(after);
+    // El trabajo reencolado.
+    await runPublishChannel(p.id, { ...NOSLEEP, socket });
+    expect(socket.sendToChannel).toHaveBeenCalledTimes(sends);
+    expect((await pubOf(p.id)).status).toBe('published');
+  });
+
   it('si el envío salió y falla la base al guardar, no queda failed y el siguiente respeta el espacio', async () => {
     const r1 = await insertReport();
     const r2 = await insertReport();
