@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint/",
     "worker": "tsx --env-file-if-exists=.env src/worker/main.ts",
     "worker:prod": "tsx --env-file=.env.produccion src/worker/main.ts",
     "test": "vitest run",
