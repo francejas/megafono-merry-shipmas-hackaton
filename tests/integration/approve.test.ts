@@ -122,8 +122,8 @@ describe('approveReport', () => {
     expect(vi.mocked(enqueueJob).mock.calls.map((c) => c[0])).toEqual([QUEUES.deriveMedia]);
   });
 
-  it('un held que el vecino dio por resuelto pasa a resolved y no sale al Canal (R25)', async () => {
-    const r = await insertReport({ status: 'held', resolvedAt: new Date() });
+  it.each(['held', 'approved'] as const)('un %s que el vecino dio por resuelto pasa a resolved y no sale al Canal (R25)', async (status) => {
+    const r = await insertReport({ status, resolvedAt: new Date() });
     const out = await approveReport(r.id, 'a');
     expect(out).toEqual({ status: 'resolved' });
     expect(await statusOf(r.id)).toMatchObject({ status: 'resolved', mediaApproved: true });

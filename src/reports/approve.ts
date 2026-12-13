@@ -2,6 +2,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/src/db/client';
 import { publications, reports, type Publication, type PublicationStatus, type ReportStatus } from '@/src/db/schema';
 import { goesToChannel } from '@/src/domain/categories';
+import { statusOnApprove } from '@/src/domain/report-status';
 import { notifyEvent } from '@/src/events/notify';
 import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
@@ -65,9 +66,7 @@ async function lastChannelPublication(tx: Tx, reportId: string): Promise<Publica
 
 /**
  * Aprueba un reporte (todo en una transacción con el reporte bloqueado):
- * `visible`/`held` pasan a `approved`; `approved` y `resolved` conservan su estado. Un `held` que el vecino
- * ya dio por resuelto (`resolvedAt`) pasa a `resolved` (R25). Siempre deja
- * `mediaApproved`. Un `resolved` nunca crea publicación del Canal (R21). Si la categoría va al Canal y el reporte
+ * el estado nuevo lo decide `statusOnApprove` y siempre deja `mediaApproved`. Un `resolved` nunca crea publicación del Canal (R21). Si la categoría va al Canal y el reporte
  * todavía no tiene una publicación ahí (tampoco fallida), la crea en `queued`.
  */
 export async function approveReport(reportId: string, userId: string): Promise<ApproveResult> {
@@ -87,10 +86,9 @@ export async function approveInTx(
 ): Promise<{ result: ApproveResult; jobs: PendingJob[] }> {
   const [report] = await tx.select().from(reports).where(eq(reports.id, reportId)).for('update');
   if (!report) throw new ReportNotFoundError();
-  if (report.status === 'hidden' || report.status === 'merged') throw new ReportNotApprovableError(report.status);
+  const status = statusOnApprove(report);
+  if (!status) throw new ReportNotApprovableError(report.status);
 
-  const status: ReportStatus =
-    report.status === 'resolved' || (report.status === 'held' && report.resolvedAt) ? 'resolved' : 'approved';
   const firstApproval = !report.approvedAt;
   await tx
     .update(reports)
