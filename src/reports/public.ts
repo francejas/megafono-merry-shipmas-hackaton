@@ -89,31 +89,57 @@ async function load(rows: { report: Report; phone: string | null }[]): Promise<P
   return rows.map(({ report, phone }) => toPublicReport(report, by.get(report.id) ?? [], phone));
 }
 
-/** Igual que la lista pública, con la fecha de alta de cada reporte (para filtrar por fecha en el mapa). */
-export async function listPublicEntries(
-  f: { category?: Category; since?: Date } = {},
-): Promise<{ report: PublicReport; createdAt: string }[]> {
+type ListFilter = { category?: Category; since?: Date };
+
+/** Qué reportes salen en la lista pública y en el mapa. */
+const listCondition = (f: ListFilter = {}) =>
+  and(
+    inArray(reports.status, PUBLIC_STATUSES),
+    isNotNull(reports.lat),
+    isNotNull(reports.lng),
+    f.category ? eq(reports.category, f.category) : undefined,
+    f.since ? gte(reports.createdAt, f.since) : undefined,
+  );
+const NEWEST_FIRST = [desc(reports.createdAt), desc(reports.id)];
+
+export async function listPublicReports(f: ListFilter = {}): Promise<PublicReport[]> {
   const rows = await db
     .select({ report: reports, phone: contacts.phone })
     .from(reports)
     .innerJoin(contacts, eq(contacts.id, reports.contactId))
-    .where(
-      and(
-        inArray(reports.status, PUBLIC_STATUSES),
-        isNotNull(reports.lat),
-        isNotNull(reports.lng),
-        f.category ? eq(reports.category, f.category) : undefined,
-        f.since ? gte(reports.createdAt, f.since) : undefined,
-      ),
-    )
-    .orderBy(desc(reports.createdAt), desc(reports.id))
+    .where(listCondition(f))
+    .orderBy(...NEWEST_FIRST)
     .limit(PUBLIC_LIST_LIMIT);
-  const loaded = await load(rows);
-  return rows.map((x, i) => ({ report: loaded[i]!, createdAt: x.report.createdAt.toISOString() }));
+  return load(rows);
 }
 
-export async function listPublicReports(f: { category?: Category; since?: Date } = {}): Promise<PublicReport[]> {
-  return (await listPublicEntries(f)).map((e) => e.report);
+/** Los mismos reportes que `listPublicReports`, solo con lo que dibuja el mapa de la portada. */
+export async function listMapPins() {
+  const rows = await db
+    .select({
+      id: reports.id,
+      category: reports.category,
+      subtype: reports.subtype,
+      status: reports.status,
+      lat: reports.lat,
+      lng: reports.lng,
+      summary: reports.summary,
+      createdAt: reports.createdAt,
+    })
+    .from(reports)
+    .where(listCondition())
+    .orderBy(...NEWEST_FIRST)
+    .limit(PUBLIC_LIST_LIMIT);
+  return rows.map(({ status, ...r }) => ({
+    ...r,
+    category: r.category as Category,
+    subtype: r.subtype ?? undefined,
+    lat: r.lat!,
+    lng: r.lng!,
+    summary: r.summary ?? '',
+    resolved: status === 'resolved',
+    createdAt: r.createdAt.toISOString(),
+  }));
 }
 
 export type PublicReportDetail = PublicReport & { createdAt: string };

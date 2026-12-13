@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GET } from '@/app/api/public/reports/route';
 import { db } from '@/src/db/client';
 import { reportMedia, type reports } from '@/src/db/schema';
-import { getPublicReport } from '@/src/reports/public';
+import { getPublicReport, listMapPins } from '@/src/reports/public';
 import { insertContact, insertReport } from './helpers';
 
 const PHONE = '+5492230000091';
@@ -140,6 +140,23 @@ describe('GET /api/public/reports', () => {
     const badSince = await list('?since=ayer');
     expect(badSince.res.status).toBe(400);
     expect(badSince.body).toEqual({ error: 'invalid_since' });
+  });
+});
+
+describe('listMapPins', () => {
+  it('trae los mismos reportes que la API, en el mismo orden y solo con los campos del mapa', async () => {
+    for (const status of ['held', 'hidden', 'merged'] as const) await seed({ status });
+    await seed({ lat: null, lng: null });
+    const at = (day: number) => new Date(Date.UTC(2026, 0, day));
+    const old = await seed({ status: 'resolved', subtype: 'moto', createdAt: at(1) });
+    const recent = await seed({ status: 'approved', category: 'mascota', contactPublicConsent: true, createdAt: at(2) });
+    const pin = { lat: -38.0, lng: -57.55, summary: 'Resumen público' };
+    const pins = await listMapPins();
+    expect(pins).toStrictEqual([
+      { ...pin, id: recent.id, category: 'mascota', subtype: undefined, resolved: false, createdAt: at(2).toISOString() },
+      { ...pin, id: old.id, category: 'robo', subtype: 'moto', resolved: true, createdAt: at(1).toISOString() },
+    ]);
+    expect((await list()).body.reports!.map((r) => r.id)).toEqual(pins.map((p) => p.id));
   });
 });
 
