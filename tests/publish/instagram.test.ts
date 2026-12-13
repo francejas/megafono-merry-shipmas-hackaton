@@ -113,7 +113,6 @@ describe('publishToInstagram', () => {
         zone: 'Güemes',
         originalText: 'x'.repeat(5000),
         originalConsent: 'with_name',
-        hashtags: ['MarDelPlata', 'Alerta'],
       },
       'https://alertas.example/r/1',
     );

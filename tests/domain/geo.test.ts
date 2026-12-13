@@ -1,15 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { haversineMeters, isInMdp, publicZone } from '@/src/domain/geo';
-
-describe('haversineMeters', () => {
-  it('300 m al norte', () => {
-    const a = { lat: -38.0042, lng: -57.5562 };
-    const b = { lat: a.lat + 300 / 111_195, lng: a.lng };
-    const d = haversineMeters(a, b);
-    expect(d).toBeGreaterThan(295);
-    expect(d).toBeLessThan(305);
-  });
-});
+import { isInMdp, publicZone } from '@/src/domain/geo';
 
 describe('isInMdp', () => {
   it('dentro y fuera', () => {

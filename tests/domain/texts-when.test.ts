@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildChannelText, buildInstagramCaption, type CaptionInput } from '@/src/domain/texts';
 
-const base: CaptionInput = { category: 'pozo', summary: 'Pozo.', zone: 'Güemes', originalConsent: null, hashtags: [] };
+const base: CaptionInput = { category: 'pozo', summary: 'Pozo.', zone: 'Güemes', originalConsent: null };
 
 describe.each([
   ['buildChannelText', buildChannelText],

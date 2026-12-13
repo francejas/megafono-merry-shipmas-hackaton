@@ -10,7 +10,6 @@ export const MAX_HASHTAGS = 30;
 export function countHashtags(caption: string): number {
   return caption.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0;
 }
-const MIN_ORIGINAL_ROOM = 200;
 
 export type CaptionInput = {
   category: Category;
@@ -20,7 +19,6 @@ export type CaptionInput = {
   occurredAt?: Date | string;
   originalText?: string;
   originalConsent: OriginalConsent | null;
-  hashtags: string[];
 };
 
 const LABELS: Record<Category, string> = {
@@ -60,21 +58,6 @@ function whereWhen(r: CaptionInput): string | undefined {
   return parts.length ? parts.join(' · ') : undefined;
 }
 
-function cleanHashtags(tags: string[]): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of tags) {
-    const t = raw.trim();
-    if (!t || t === '#') continue;
-    const tag = t.startsWith('#') ? t : `#${t}`;
-    if (seen.has(tag)) continue;
-    seen.add(tag);
-    out.push(tag);
-    if (out.length >= MAX_HASHTAGS) break;
-  }
-  return out;
-}
-
 export function publishesOriginal(r: Pick<CaptionInput, 'originalConsent' | 'originalText'>): boolean {
   return (
     (r.originalConsent === 'with_name' || r.originalConsent === 'without_name') &&
@@ -89,29 +72,17 @@ export function buildInstagramCaption(r: CaptionInput, reportUrl: string): strin
     [categoryLabel(r.category, r.subtype), whereWhen(r)].filter(Boolean).join('\n'),
     r.summary,
   ]);
-  const tags = cleanHashtags(r.hashtags).join(' ');
   const noInt = needsNoIntervene(r.category) ? NO_INTERVENE : '';
-  const original = publishesOriginal(r) ? r.originalText! : null;
+  if (!publishesOriginal(r)) return joinBlocks([head, noInt]);
 
-  const full = joinBlocks([
-    head,
-    original === null ? '' : `Mensaje original:\n"${original}"`,
-    tags,
-    noInt,
-  ]);
-  if (full.length <= CAPTION_LIMIT || original === null) return full;
+  const original = r.originalText!;
+  const withOriginal = (text: string) => joinBlocks([head, `Mensaje original:\n"${text}"`, noInt]);
+  const full = withOriginal(original);
+  if (full.length <= CAPTION_LIMIT) return full;
 
-  const ending = `…\n\nTexto completo en ${reportUrl}`;
-  const build = (cut: string, withTags: boolean) =>
-    joinBlocks([head, `Mensaje original:\n"${cut}"`, withTags ? tags : '', noInt]) +
-    '\n' +
-    ending;
-  const room = (withTags: boolean) => CAPTION_LIMIT - build('', withTags).length;
-
-  let withTags = tags.length > 0;
-  if (withTags && room(true) < MIN_ORIGINAL_ROOM) withTags = false;
-  const available = Math.max(0, room(withTags));
-  return build(original.slice(0, available).trimEnd(), withTags);
+  const ending = `\n…\n\nTexto completo en ${reportUrl}`;
+  const room = Math.max(0, CAPTION_LIMIT - withOriginal('').length - ending.length);
+  return withOriginal(original.slice(0, room).trimEnd()) + ending;
 }
 
 export function buildChannelText(r: CaptionInput, reportUrl: string): string {

@@ -15,7 +15,6 @@ export function channelTextForReport(
       zone: r.addressText ?? undefined,
       occurredAt: r.occurredAt ?? undefined,
       originalConsent: r.originalConsent,
-      hashtags: [],
     },
     `${env.PUBLIC_BASE_URL}/r/${r.id}`,
   );

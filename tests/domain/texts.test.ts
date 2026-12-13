@@ -14,7 +14,6 @@ const base: CaptionInput = {
   zone: 'Güemes',
   originalConsent: 'with_name',
   originalText: 'me robaron la moto!! ayuda',
-  hashtags: ['#MarDelPlata'],
 };
 
 describe('buildInstagramCaption', () => {
@@ -52,36 +51,14 @@ describe('buildInstagramCaption', () => {
     expect(c.endsWith(`${NO_INTERVENE}\n…\n\nTexto completo en ${URL}`)).toBe(true);
     expect(c.length).toBeLessThanOrEqual(2200);
   });
-
-  it('máximo 30 hashtags, sin duplicados y con #', () => {
-    const tags = Array.from({ length: 40 }, (_, i) => `tag${i}`).concat(['#tag0']);
-    const c = buildInstagramCaption({ ...base, hashtags: tags }, URL);
-    const found = c.match(/#\w+/g) ?? [];
-    expect(found).toHaveLength(30);
-    expect(new Set(found).size).toBe(30);
-  });
-
-  it('queda en 2200 con original largo y 40 hashtags a la vez', () => {
-    const tags = Array.from({ length: 40 }, (_, i) => `hashtag_largo_${i}`);
-    for (const category of ['robo', 'avistamiento'] as const) {
-      const c = buildInstagramCaption(
-        { ...base, category, originalText: 'b'.repeat(5000), hashtags: tags },
-        URL,
-      );
-      expect(c.length).toBeLessThanOrEqual(2200);
-      expect(c.endsWith(`…\n\nTexto completo en ${URL}`)).toBe(true);
-      if (category === 'avistamiento') expect(c).toContain(NO_INTERVENE);
-    }
-  });
 });
 
 describe('buildChannelText', () => {
-  it('incluye el link y no incluye original ni hashtags', () => {
+  it('incluye el link y no incluye el original', () => {
     const t = buildChannelText(base, URL);
     expect(t).toContain(URL);
     expect(t).toContain(base.summary);
     expect(t).not.toContain('Mensaje original');
-    expect(t).not.toContain('#');
     expect(t).not.toContain(NO_INTERVENE);
   });
 

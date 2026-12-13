@@ -77,7 +77,6 @@ async function ReportContent({ params }: { params: PageProps<'/admin/reports/[id
       occurredAt: report.occurredAt ?? undefined,
       originalText: report.originalText ?? undefined,
       originalConsent: report.originalConsent,
-      hashtags: [],
     },
     `${env.PUBLIC_BASE_URL}/r/${id}`,
   );

@@ -2,16 +2,6 @@ export type LatLng = { lat: number; lng: number };
 
 export const MDP_BOUNDS = { south: -38.2, west: -57.8, north: -37.85, east: -57.45 };
 
-const EARTH_RADIUS_M = 6_371_000;
-const rad = (d: number) => (d * Math.PI) / 180;
-
-export function haversineMeters(a: LatLng, b: LatLng): number {
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
-}
-
 export function isInMdp(p: LatLng): boolean {
   return p.lat >= MDP_BOUNDS.south && p.lat <= MDP_BOUNDS.north && p.lng >= MDP_BOUNDS.west && p.lng <= MDP_BOUNDS.east;
 }
