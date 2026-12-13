@@ -47,7 +47,13 @@ async function markPublished(pub: Publication, mediaId: string | null, deps: Pub
   }
   const set = { externalId: mediaId, permalink: permalink ?? null, publishedAt: deps.now?.() ?? new Date() };
   await db.transaction((tx) => transition(tx, pub.id, ANY_STATUS, 'published', set));
-  if (permalink) await notifyNeighbor(pub.reportId, copy.publishedInstagram(permalink), deps);
+  if (!permalink) return;
+  try {
+    await notifyNeighbor(pub.reportId, copy.publishedInstagram(permalink), deps);
+  } catch (err) {
+    // Ya está publicada: que falle la base al avisar no hace fallar el trabajo.
+    console.error('[publish-instagram] falló el aviso al vecino', { reportId: pub.reportId, error: describeError(err) });
+  }
 }
 
 /**
