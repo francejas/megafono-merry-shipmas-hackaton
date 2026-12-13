@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as instagramRoute } from '@/app/api/admin/reports/[id]/instagram/route';
 import type { WhatsAppClient } from '@/src/channels/whatsapp/client';
@@ -7,6 +7,7 @@ import { db, pool } from '@/src/db/client';
 import { contacts, conversations, messages, publications, reportMedia, reports } from '@/src/db/schema';
 import { closeEventListener } from '@/src/events/listen';
 import { UNCONFIRMED_ERROR } from '@/src/publish/stale';
+import { approveReport } from '@/src/reports/approve';
 import { runPublishInstagram } from '@/src/jobs/handlers/publish-instagram';
 
 vi.mock('@/src/jobs/boss', async (orig) => ({
@@ -397,6 +398,54 @@ describe('publicaciones trabadas (R23)', () => {
     await run(pub.id, fakeInstagram({ unavailable: true }), fakeWa().wa, undefined, true);
     spy.mockRestore();
     expect(await pubOf(pub.id)).toMatchObject({ status: 'failed', error: UNCONFIRMED_ERROR });
+  });
+});
+
+/** Corre `fn` y le cambia la publicación cuando ya la leyó y está por escribirla: su UPDATE espera el commit de este. */
+async function changeMidway<T>(id: string, set: Partial<typeof publications.$inferInsert>, fn: () => Promise<T>): Promise<T> {
+  const { running } = await db.transaction(async (tx) => {
+    await tx.update(publications).set(set).where(eq(publications.id, id));
+    const running = fn();
+    await vi.waitFor(
+      async () => {
+        const waiting = sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`;
+        expect((await db.execute(waiting)).rows).toHaveLength(1);
+      },
+      { interval: 5 },
+    );
+    return { running };
+  });
+  return running;
+}
+
+describe('el trabajo y el panel sobre la misma publicación a la vez', () => {
+  it('si el panel la da por fallida justo antes del reclamo, el trabajo no publica', async () => {
+    const { report } = await seed({ status: 'approved' });
+    const pub = await queuedPub(report.id);
+    const ig = fakeInstagram();
+    await changeMidway(pub.id, { status: 'failed', error: UNCONFIRMED_ERROR }, () => run(pub.id, ig, fakeWa().wa));
+    expect(ig.calls).toEqual([]);
+    expect(await pubOf(pub.id)).toMatchObject({ status: 'failed', error: UNCONFIRMED_ERROR });
+  });
+
+  it.each([
+    { name: 'reclama', before: 'queued', set: { status: 'publishing' } },
+    { name: 'avanza con', before: 'publishing', set: { containerId: 'c1' } },
+  ] as const)('si el trabajo $name una trabada, el panel no la da por fallida y sigue bloqueando', async ({ before, set }) => {
+    const cookie = await adminCookie();
+    const { report } = await seed({ status: 'approved' });
+    const pub = await queuedPub(report.id, { status: before, updatedAt: new Date(Date.now() - 25 * 60_000) });
+    const res = await changeMidway(pub.id, set, () => call(report.id, { format: 'post', caption: 'Hola' }, cookie));
+    expect(res.status).toBe(409);
+    expect(await pubOf(pub.id)).toMatchObject({ status: 'publishing', error: null });
+  });
+
+  it('si el Canal reclama una queued vieja mientras se aprueba de nuevo, no se vuelve a encolar', async () => {
+    const report = await insertReport({ status: 'approved' });
+    const pub = await queuedPub(report.id, { target: 'channel', format: 'text', updatedAt: new Date(Date.now() - 11 * 60_000) });
+    await changeMidway(pub.id, { status: 'publishing' }, () => approveReport(report.id, 'admin-1'));
+    expect((await pubOf(pub.id)).status).toBe('publishing');
+    expect(vi.mocked(enqueueJob).mock.calls.map((c) => c[0])).toEqual([QUEUES.deriveMedia]);
   });
 });
 

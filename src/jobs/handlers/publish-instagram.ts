@@ -1,11 +1,9 @@
-import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { copy } from '@/src/bot/copy';
-import { contactRecipient, createWhatsAppClient, type WhatsAppClient } from '@/src/channels/whatsapp/client';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
-import { contacts, conversations, messages, publications, reportMedia, reports, type Publication } from '@/src/db/schema';
-import { notifyEvent } from '@/src/events/notify';
+import { publications, type Publication } from '@/src/db/schema';
 import { INSTAGRAM_QUEUE_OPTIONS } from '@/src/jobs/boss';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
 import {
@@ -19,58 +17,20 @@ import {
   type InstagramFormat,
 } from '@/src/publish/instagram';
 import { describeError } from '@/src/errors';
+import { ANY_STATUS, derivedImageKeys, transition } from '@/src/publish/publications';
 import { UNCONFIRMED_ERROR } from '@/src/publish/stale';
+import { notifyNeighbor, type NotifyNeighborDeps } from '@/src/reports/notify-neighbor';
 import { isTransient } from '@/src/reports/runner';
 
-const DAY_MS = 24 * 3600_000;
 const ERROR_MAX = 500;
 /** Lo que ve el admin ante un error que no es de la Graph API (base, imágenes, bug): nunca el mensaje crudo. */
 export const INSTAGRAM_INTERNAL_ERROR = 'No se pudo publicar en Instagram por un error interno. Probá de nuevo en un rato.';
 
-export interface PublishInstagramDeps extends InstagramDeps {
-  wa?: WhatsAppClient;
-  now?: () => Date;
-}
+export type PublishInstagramDeps = InstagramDeps & NotifyNeighborDeps;
 
 /** Selección de imágenes según el formato: post e historia, la primera; carrusel, las primeras 10. */
 export function pickImageKeys(format: InstagramFormat, keys: string[]): string[] {
   return format === 'carousel' ? keys.slice(0, CAROUSEL_MAX) : keys.slice(0, 1);
-}
-
-async function setState(pub: Publication, set: Partial<typeof publications.$inferInsert>): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx.update(publications).set(set).where(eq(publications.id, pub.id));
-    await notifyEvent(tx, { type: 'publication.updated', reportId: pub.reportId, publicationId: pub.id });
-  });
-}
-
-/** Avisa al vecino solo si escribió hace menos de 24 h (ventana de WhatsApp). Un fallo se loguea y nada más. */
-async function notifyNeighbor(reportId: string, permalink: string, deps: PublishInstagramDeps): Promise<void> {
-  try {
-    const now = (deps.now ?? (() => new Date()))();
-    const [row] = await db
-      .select({ contact: contacts })
-      .from(reports)
-      .innerJoin(contacts, eq(contacts.id, reports.contactId))
-      .where(eq(reports.id, reportId));
-    const to = row ? contactRecipient(row.contact) : null;
-    if (!row || !to) return;
-    const [conv] = await db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.contactId, row.contact.id))
-      .orderBy(sql`${conversations.lastInboundAt} desc nulls last`)
-      .limit(1);
-    if (!conv?.lastInboundAt || now.getTime() - conv.lastInboundAt.getTime() >= DAY_MS) return;
-    const text = copy.publishedInstagram(permalink);
-    const wamid = await (deps.wa ?? createWhatsAppClient()).sendText(to, text);
-    await db
-      .insert(messages)
-      .values({ conversationId: conv.id, direction: 'out', externalId: wamid || null, kind: 'text', text, processedAt: now })
-      .onConflictDoNothing();
-  } catch (err) {
-    console.error('[publish-instagram] falló el aviso al vecino', { reportId, error: describeError(err) });
-  }
 }
 
 async function markPublished(pub: Publication, mediaId: string | null, deps: PublishInstagramDeps): Promise<void> {
@@ -85,14 +45,15 @@ async function markPublished(pub: Publication, mediaId: string | null, deps: Pub
       console.error('[publish-instagram] no se pudo leer el permalink', { publicationId: pub.id, error: describeError(err) });
     }
   }
-  await setState(pub, {
-    status: 'published',
-    externalId: mediaId,
-    permalink: permalink ?? null,
-    publishedAt: (deps.now ?? (() => new Date()))(),
-    error: null,
-  });
-  if (permalink) await notifyNeighbor(pub.reportId, permalink, deps);
+  const set = { externalId: mediaId, permalink: permalink ?? null, publishedAt: deps.now?.() ?? new Date() };
+  await db.transaction((tx) => transition(tx, pub.id, ANY_STATUS, 'published', set));
+  if (!permalink) return;
+  try {
+    await notifyNeighbor(pub.reportId, copy.publishedInstagram(permalink), deps);
+  } catch (err) {
+    // Ya está publicada: que falle la base al avisar no hace fallar el trabajo.
+    console.error('[publish-instagram] falló el aviso al vecino', { reportId: pub.reportId, error: describeError(err) });
+  }
 }
 
 /**
@@ -109,31 +70,20 @@ export async function runPublishInstagram(
 ): Promise<void> {
   const [pub] = await db.select().from(publications).where(eq(publications.id, publicationId));
   if (!pub || pub.target !== 'instagram' || pub.status === 'published' || pub.status === 'failed') return;
+  // Si el panel la dio por trabada entre la lectura y este reclamo, no se publica: ya puede haber otra en curso.
+  if (pub.status === 'queued' && !(await transition(db, pub.id, ['queued'], 'publishing'))) return;
   const format = pub.format as InstagramFormat;
+  const fail = (error: string) => db.transaction((tx) => transition(tx, pub.id, ['publishing'], 'failed', { error }));
 
   let mediaId: string | null;
   try {
-    if (pub.status === 'queued') await setState(pub, { status: 'publishing', error: null });
-
     if (pub.containerId && (await getContainerStatus(pub.containerId, deps)) === 'PUBLISHED') {
       // Meta ya lo publicó en un intento anterior.
       mediaId = pub.externalId;
     } else {
       // El admin puede publicar justo después de aprobar, con los derivados todavía pendientes.
       await deriveReportMedia(pub.reportId);
-      const rows = await db
-        .select({ key: reportMedia.derivedKey })
-        .from(reportMedia)
-        .where(
-          and(
-            eq(reportMedia.reportId, pub.reportId),
-            eq(reportMedia.kind, 'image'),
-            eq(reportMedia.excluded, false),
-            isNotNull(reportMedia.derivedKey),
-          ),
-        )
-        .orderBy(asc(reportMedia.createdAt), asc(reportMedia.id));
-      const keys = pickImageKeys(format, rows.map((r) => r.key!));
+      const keys = pickImageKeys(format, await derivedImageKeys(pub.reportId));
       if (keys.length === 0) throw new InstagramError('El reporte no tiene imágenes con marca de agua para publicar');
 
       ({ mediaId } = await publishToInstagram(
@@ -155,7 +105,7 @@ export async function runPublishInstagram(
     if (isTransientInstagram(err) || isTransient(err)) {
       if (!deps.lastAttempt) throw err;
       console.error('[publish-instagram] error transitorio en el último intento', { publicationId, error: describeError(err) });
-      await setState(pub, { status: 'failed', error: UNCONFIRMED_ERROR });
+      await fail(UNCONFIRMED_ERROR);
       return;
     }
     // Solo el mensaje de Meta (InstagramError, sin el token) llega al panel. Cualquier otro error puede traer
@@ -163,7 +113,7 @@ export async function runPublishInstagram(
     const isGraph = err instanceof InstagramError;
     const message = isGraph ? err.message.slice(0, ERROR_MAX) : INSTAGRAM_INTERNAL_ERROR;
     console.error('[publish-instagram] falló', { publicationId, error: isGraph ? message : describeError(err) });
-    await setState(pub, { status: 'failed', error: message });
+    await fail(message);
     return;
   }
   await markPublished(pub, mediaId, deps);
