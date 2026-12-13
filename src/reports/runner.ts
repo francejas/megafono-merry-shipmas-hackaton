@@ -309,7 +309,8 @@ function cardReply({ extraction: x, geocode }: ConvDraft, offerAdmin: boolean, o
 
 /** Los mensajes que forman el borrador: desde que empezó y, si el evento es un botón, hasta ese botón. */
 interface DraftRange {
-  draftStartedAt: Date;
+  /** null: borrador viejo que no guardó cuándo empezó, valen todos los mensajes. */
+  draftStartedAt: Date | null;
   until?: Date;
 }
 
@@ -419,7 +420,10 @@ async function processItem(ctx: Ctx, { msgs, button }: Item): Promise<void> {
   const { next, actions } = step(ctx.snapshot, event);
 
   const firstAt = msgs[0]!.createdAt;
-  const range: DraftRange = { draftStartedAt: ctx.draftStartedAt ?? firstAt, until: button ? firstAt : undefined };
+  const range: DraftRange = {
+    draftStartedAt: ctx.draftStartedAt ?? (button ? null : firstAt),
+    until: button ? firstAt : undefined,
+  };
   ctx.snapshot = next;
   ctx.draftStartedAt = next.draft ? range.draftStartedAt : null;
 
