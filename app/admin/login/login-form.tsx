@@ -2,36 +2,31 @@
 
 import { createAuthClient } from 'better-auth/react';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
+import { useAction } from '../use-action';
 
 const authClient = createAuthClient();
 
 export function LoginForm() {
   const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const { busy, error, run } = useAction();
 
-  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
-    setLoading(true);
-    setError(null);
-    try {
-      const { error: err } = await authClient.signIn.email({
-        email: String(data.get('email') ?? '').trim(),
-        password: String(data.get('password') ?? ''),
-      });
-      if (err) {
-        setError(err.status === 429 ? 'Demasiados intentos. Probá de nuevo en un minuto.' : 'Email o contraseña incorrectos');
-        return;
-      }
-      router.replace('/admin');
-      router.refresh();
-    } catch {
-      setError('No pudimos conectar. Revisá tu conexión y probá de nuevo.');
-    } finally {
-      setLoading(false);
-    }
+    void run(
+      'login',
+      async () => {
+        const { error: err } = await authClient.signIn.email({
+          email: String(data.get('email') ?? '').trim(),
+          password: String(data.get('password') ?? ''),
+        });
+        if (err) return err.status === 429 ? 'Demasiados intentos. Probá de nuevo en un minuto.' : 'Email o contraseña incorrectos';
+        router.replace('/admin');
+        router.refresh();
+      },
+      'No pudimos conectar. Revisá tu conexión y probá de nuevo.',
+    );
   }
 
   const field =
@@ -56,10 +51,10 @@ export function LoginForm() {
       </p>
       <button
         type="submit"
-        disabled={loading}
+        disabled={busy !== null}
         className="h-12 w-full rounded-lg bg-[var(--mar)] text-base font-semibold text-[var(--espuma)] transition-colors hover:bg-[var(--mar-2)] disabled:opacity-60"
       >
-        {loading ? 'Entrando…' : 'Entrar'}
+        {busy ? 'Entrando…' : 'Entrar'}
       </button>
     </form>
   );

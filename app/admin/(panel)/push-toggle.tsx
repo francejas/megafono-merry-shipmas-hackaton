@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { sendJson, useAction } from '../use-action';
 
 type Status = 'checking' | 'unsupported' | 'ios-install' | 'blocked' | 'off' | 'on' | 'no-key';
 
@@ -27,8 +28,7 @@ async function detect(vapidPublicKey: string | null): Promise<Status> {
 
 export function PushToggle({ vapidPublicKey }: { vapidPublicKey: string | null }) {
   const [status, setStatus] = useState<Status>('checking');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
   useEffect(() => {
     let alive = true;
@@ -38,60 +38,46 @@ export function PushToggle({ vapidPublicKey }: { vapidPublicKey: string | null }
     };
   }, [vapidPublicKey]);
 
-  async function enable() {
-    if (!vapidPublicKey) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      // El permiso se pide dentro del gesto del usuario (iOS lo exige).
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') {
-        setStatus(permission === 'denied' ? 'blocked' : 'off');
-        return;
-      }
-      await navigator.serviceWorker.register('/sw.js', { scope: '/admin', updateViaCache: 'none' });
-      const reg = await navigator.serviceWorker.ready;
-      const sub =
-        (await reg.pushManager.getSubscription()) ??
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-        }));
-      const res = await fetch('/api/admin/push/subscribe', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(sub.toJSON()),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-      setStatus('on');
-    } catch {
-      setMessage('No pudimos activar los avisos. Probá de nuevo.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const enable = () =>
+    run(
+      'enable',
+      async () => {
+        if (!vapidPublicKey) return;
+        // El permiso se pide dentro del gesto del usuario (iOS lo exige).
+        const permission = await Notification.requestPermission();
+        if (permission !== 'granted') {
+          setStatus(permission === 'denied' ? 'blocked' : 'off');
+          return;
+        }
+        await navigator.serviceWorker.register('/sw.js', { scope: '/admin', updateViaCache: 'none' });
+        const reg = await navigator.serviceWorker.ready;
+        const sub =
+          (await reg.pushManager.getSubscription()) ??
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+          }));
+        const res = await sendJson('/api/admin/push/subscribe', 'POST', sub);
+        if (!res.ok) throw new Error(String(res.status));
+        setStatus('on');
+      },
+      'No pudimos activar los avisos. Probá de nuevo.',
+    );
 
-  async function disable() {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const reg = await navigator.serviceWorker.getRegistration('/admin');
-      const sub = await reg?.pushManager.getSubscription();
-      if (sub) {
-        await fetch('/api/admin/push/subscribe', {
-          method: 'DELETE',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ endpoint: sub.endpoint }),
-        });
-        await sub.unsubscribe();
-      }
-      setStatus('off');
-    } catch {
-      setMessage('No pudimos desactivar los avisos. Probá de nuevo.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const disable = () =>
+    run(
+      'disable',
+      async () => {
+        const reg = await navigator.serviceWorker.getRegistration('/admin');
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) {
+          await sendJson('/api/admin/push/subscribe', 'DELETE', { endpoint: sub.endpoint });
+          await sub.unsubscribe();
+        }
+        setStatus('off');
+      },
+      'No pudimos desactivar los avisos. Probá de nuevo.',
+    );
 
   const info: Partial<Record<Status, string>> = {
     checking: 'Revisando el estado de los avisos…',
@@ -102,7 +88,7 @@ export function PushToggle({ vapidPublicKey }: { vapidPublicKey: string | null }
     on: 'Los avisos están activados en este dispositivo. Vas a recibir urgencias y pedidos de hablar con un admin.',
     off: 'Activá los avisos para enterarte de urgencias y coincidencias de patente.',
   };
-  const disabled = busy || status !== 'off';
+  const disabled = busy !== null || status !== 'off';
 
   return (
     <section className="rounded-xl border border-[var(--sal)] bg-white p-4">
@@ -110,16 +96,16 @@ export function PushToggle({ vapidPublicKey }: { vapidPublicKey: string | null }
       <p className="mt-1 text-sm text-[var(--roca)]" aria-live="polite">
         {info[status]}
       </p>
-      {message && (
+      {error && (
         <p role="alert" className="mt-2 text-sm font-medium text-[var(--alerta)]">
-          {message}
+          {error}
         </p>
       )}
       {status === 'on' ? (
         <button
           type="button"
           onClick={disable}
-          disabled={busy}
+          disabled={busy !== null}
           className="mt-3 h-11 rounded-lg border border-[var(--mar)] px-4 text-sm font-semibold disabled:opacity-60"
         >
           Desactivar avisos

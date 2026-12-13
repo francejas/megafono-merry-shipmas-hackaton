@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { ChannelState } from '@/src/publish/channel/state';
+import { sendJson, useAction } from '../../use-action';
 
 const STATUS_LABEL: Record<ChannelState['status'], string> = {
   connected: 'Conectado',
@@ -45,8 +46,7 @@ function Toggle({
 /** Estado del Canal: consulta cada 3 s mientras no esté conectado. El QR llega ya renderizado por el servidor. */
 export function ChannelPanel({ initial }: { initial: ChannelState }) {
   const [state, setState] = useState(initial);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const connected = state.status === 'connected';
 
   useEffect(() => {
@@ -62,23 +62,16 @@ export function ChannelPanel({ initial }: { initial: ChannelState }) {
     return () => clearInterval(id);
   }, [connected]);
 
-  async function setFlag(key: FlagKey, value: boolean) {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/admin/settings', {
-        method: 'PATCH',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ [key]: value }),
-      });
-      if (!res.ok) throw new Error();
-      setState((s) => ({ ...s, [key]: value }));
-    } catch {
-      setError('No se pudo guardar el cambio. Probá de nuevo.');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const setFlag = (key: FlagKey, value: boolean) =>
+    run(
+      key,
+      async () => {
+        const res = await sendJson('/api/admin/settings', 'PATCH', { [key]: value });
+        if (!res.ok) throw new Error();
+        setState((s) => ({ ...s, [key]: value }));
+      },
+      'No se pudo guardar el cambio. Probá de nuevo.',
+    );
 
   return (
     <>
@@ -113,14 +106,14 @@ export function ChannelPanel({ initial }: { initial: ChannelState }) {
         label="Publicar robos urgentes sin aprobación"
         hint="Robos de moto o auto con patente, urgentes y sin datos sensibles salen solos al Canal, solo con texto."
         checked={state.autoPublishVehicleTheft}
-        disabled={busy}
+        disabled={busy !== null}
         onChange={(v) => setFlag('autoPublishVehicleTheft', v)}
       />
       <Toggle
         label="Enviar imágenes al Canal"
         hint="Prendelo solo si ya comprobaste que la imagen sale. Apagado, el Canal recibe el texto con el link."
         checked={state.channelSendImages}
-        disabled={busy}
+        disabled={busy !== null}
         onChange={(v) => setFlag('channelSendImages', v)}
       />
       {error && (

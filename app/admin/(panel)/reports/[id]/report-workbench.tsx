@@ -2,7 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
-import { InstagramSheet } from './instagram-sheet';
+import { sendJson, useAction } from '../../../use-action';
+import { InstagramSheet, mediaUrl } from './instagram-sheet';
 
 export interface MediaView {
   id: string;
@@ -26,17 +27,6 @@ interface Props {
   children?: React.ReactNode;
 }
 
-const mediaUrl = (key: string) => `/api/admin/media/${key}`;
-
-async function api(path: string, method: 'POST' | 'PATCH', body?: unknown) {
-  const res = await fetch(path, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  return res;
-}
-
 export function ReportWorkbench({
   reportId,
   summary: initialSummary,
@@ -53,9 +43,9 @@ export function ReportWorkbench({
   const [summary, setSummary] = useState(initialSummary);
   const [original, setOriginal] = useState(initialOriginal);
   const [showText, setShowText] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
   const [igOpen, setIgOpen] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const { busy, error, run } = useAction();
+  const [notice, setNotice] = useState<string | null>(null);
 
   const igImages = media.filter((m) => m.kind === 'image' && !m.excluded);
   const igReason = !instagramConfigured
@@ -67,77 +57,64 @@ export function ReportWorkbench({
   const dirty = summary !== initialSummary || original !== initialOriginal;
   const summaryValid = summary.trim().length > 0 && summary.trim().length <= 500;
 
-  async function run(name: string, fn: () => Promise<string | null>) {
-    setBusy(name);
-    setMessage(null);
-    try {
-      const error = await fn();
-      if (error) setMessage({ kind: 'error', text: error });
-    } catch {
-      setMessage({ kind: 'error', text: 'No hay conexión. Probá de nuevo.' });
-    } finally {
-      setBusy(null);
-    }
-  }
+  const start = (name: string, action: () => Promise<string | void>) => {
+    setNotice(null);
+    return run(name, action);
+  };
 
-  const save = async (): Promise<string | null> => {
-    const res = await api(`/api/admin/reports/${reportId}`, 'PATCH', { summary, originalText: original });
+  const save = async (): Promise<string | void> => {
+    const res = await sendJson(`/api/admin/reports/${reportId}`, 'PATCH', { summary, originalText: original });
     if (!res.ok) return res.status === 400 ? 'El resumen tiene que tener entre 1 y 500 caracteres.' : 'No pudimos guardar los cambios.';
     router.refresh();
-    return null;
   };
 
   const saveClick = () =>
-    run('save', async () => {
+    start('save', async () => {
       const err = await save();
-      if (!err) setMessage({ kind: 'ok', text: 'Cambios guardados.' });
-      return err;
+      if (err) return err;
+      setNotice('Cambios guardados.');
     });
 
   const toggleMedia = (m: MediaView) =>
-    run(`media-${m.id}`, async () => {
-      const res = await api(`/api/admin/reports/${reportId}`, 'PATCH', m.excluded ? { includeMediaIds: [m.id] } : { excludeMediaIds: [m.id] });
+    start(`media-${m.id}`, async () => {
+      const res = await sendJson(`/api/admin/reports/${reportId}`, 'PATCH', m.excluded ? { includeMediaIds: [m.id] } : { excludeMediaIds: [m.id] });
       if (!res.ok) return 'No pudimos actualizar el archivo.';
       router.refresh();
-      return null;
     });
 
   const approve = () =>
-    run('approve', async () => {
+    start('approve', async () => {
       if (dirty) {
         const err = await save();
         if (err) return err;
       }
-      const res = await api(`/api/admin/reports/${reportId}/approve`, 'POST');
+      const res = await sendJson(`/api/admin/reports/${reportId}/approve`, 'POST');
       if (res.status === 409) return 'Este reporte está oculto o unido a otro: no se puede aprobar.';
       if (!res.ok) return 'No pudimos aprobar el reporte.';
-      setMessage({ kind: 'ok', text: 'Reporte aprobado.' });
+      setNotice('Reporte aprobado.');
       router.refresh();
-      return null;
     });
 
   const retry = () =>
-    run('retry', async () => {
-      const res = await api(`/api/admin/reports/${reportId}/channel/retry`, 'POST');
+    start('retry', async () => {
+      const res = await sendJson(`/api/admin/reports/${reportId}/channel/retry`, 'POST');
       if (res.status === 409) return 'La publicación del Canal ya no se puede reintentar.';
       if (!res.ok) return 'No pudimos reintentar el Canal.';
       const body = (await res.json().catch(() => ({}))) as { outcome?: string; message?: string };
       router.refresh();
       // Una publicación que quedó "publicando" pudo haber salido: primero hay que revisar el Canal.
       if (body.outcome === 'unconfirmed') return body.message ?? 'No se pudo confirmar. Revisá el Canal antes de reintentar.';
-      setMessage({ kind: 'ok', text: 'Canal en cola otra vez.' });
-      return null;
+      setNotice('Canal en cola otra vez.');
     });
 
   const copy = () =>
-    run('copy', async () => {
+    start('copy', async () => {
       if (!navigator.clipboard?.writeText) {
         setShowText(true);
         return 'Tu navegador no permite copiar. Mantené apretado el texto para copiarlo.';
       }
       await navigator.clipboard.writeText(channelText);
-      setMessage({ kind: 'ok', text: 'Copiado.' });
-      return null;
+      setNotice('Copiado.');
     });
 
   const field = 'mt-1 w-full rounded-lg border border-[var(--sal)] bg-white p-3 text-base';
@@ -217,10 +194,10 @@ export function ReportWorkbench({
       {/* Barra de acciones al alcance del pulgar. */}
       <div className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-2xl border-t border-[var(--sal)] bg-[var(--espuma)] px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3">
         <p
-          role={message?.kind === 'error' ? 'alert' : 'status'}
-          className={`mb-2 min-h-5 text-sm font-medium ${message?.kind === 'error' ? 'text-[var(--alerta)]' : 'text-[var(--roca)]'}`}
+          role={error ? 'alert' : 'status'}
+          className={`mb-2 min-h-5 text-sm font-medium ${error ? 'text-[var(--alerta)]' : 'text-[var(--roca)]'}`}
         >
-          {message?.text}
+          {error ?? notice}
         </p>
         {igReason && <p className="mb-2 text-xs text-[var(--roca)]">{igReason}.</p>}
         <div className="flex flex-wrap gap-2">

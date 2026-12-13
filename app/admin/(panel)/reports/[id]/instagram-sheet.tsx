@@ -2,8 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { CAPTION_MAX, CAROUSEL_MAX, CAROUSEL_MIN } from '@/src/domain/texts';
+import type { InstagramFormat } from '@/src/publish/instagram';
+import { sendJson, useAction } from '../../../use-action';
 
-export type IgFormat = 'post' | 'carousel' | 'story';
 export interface IgImage {
   id: string;
   /** Clave del derivado con marca de agua; si todavía no existe se muestra el original. */
@@ -11,15 +13,13 @@ export interface IgImage {
   originalKey: string;
 }
 
-const CAPTION_MAX = 2200;
-const CAROUSEL_MAX = 10;
-const FORMATS: { id: IgFormat; label: string }[] = [
+const FORMATS: { id: InstagramFormat; label: string }[] = [
   { id: 'post', label: 'Post' },
   { id: 'carousel', label: 'Carrusel' },
   { id: 'story', label: 'Historia' },
 ];
 
-const mediaUrl = (key: string) => `/api/admin/media/${key}`;
+export const mediaUrl = (key: string) => `/api/admin/media/${key}`;
 
 const ERRORS: Record<string, string> = {
   instagram_in_progress: 'Ya hay una publicación de Instagram en curso para este reporte.',
@@ -29,13 +29,10 @@ const ERRORS: Record<string, string> = {
   not_approvable: 'Este reporte está oculto o unido a otro: no se puede publicar.',
 };
 
-export async function postInstagram(reportId: string, format: IgFormat, caption: string): Promise<string | null> {
-  const res = await fetch(`/api/admin/reports/${reportId}/instagram`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ format, caption }),
-  });
-  if (res.status === 202) return null;
+/** Devuelve el texto del error, o nada si la publicación quedó en cola. */
+async function postInstagram(reportId: string, format: InstagramFormat, caption: string): Promise<string | void> {
+  const res = await sendJson(`/api/admin/reports/${reportId}/instagram`, 'POST', { format, caption });
+  if (res.status === 202) return;
   const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
   if (res.status === 400 && body.error === 'invalid_body') return 'La descripción no puede quedar vacía.';
   // Límites de Instagram (2.200 caracteres, 30 hashtags): el servidor ya manda el texto para el admin.
@@ -54,10 +51,9 @@ interface SheetProps {
 /** Hoja inferior para publicar en Instagram: formato, vista previa, descripción editable y confirmar. */
 export function InstagramSheet({ reportId, images, initialCaption, approved, onClose }: SheetProps) {
   const router = useRouter();
-  const [format, setFormat] = useState<IgFormat>('post');
+  const [format, setFormat] = useState<InstagramFormat>('post');
   const [caption, setCaption] = useState(initialCaption);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -67,28 +63,18 @@ export function InstagramSheet({ reportId, images, initialCaption, approved, onC
     return () => window.removeEventListener('keydown', onKey);
   }, [busy, onClose]);
 
-  const carouselOk = images.length >= 2;
+  const carouselOk = images.length >= CAROUSEL_MIN;
   const used = format === 'carousel' ? images.slice(0, CAROUSEL_MAX) : images.slice(0, 1);
   const captionValid = caption.trim().length > 0 && caption.length <= CAPTION_MAX;
   const hasPending = used.some((m) => !m.derivedKey);
 
-  async function publish() {
-    setBusy(true);
-    setError(null);
-    try {
+  const publish = () =>
+    run('publish', async () => {
       const err = await postInstagram(reportId, format, caption);
-      if (err) {
-        setError(err);
-        return;
-      }
+      if (err) return err;
       router.refresh();
       onClose();
-    } catch {
-      setError('No hay conexión. Probá de nuevo.');
-    } finally {
-      setBusy(false);
-    }
-  }
+    });
 
   return (
     <div className="fixed inset-0 z-30 flex items-end justify-center bg-black/50" onClick={() => !busy && onClose()}>
@@ -107,7 +93,7 @@ export function InstagramSheet({ reportId, images, initialCaption, approved, onC
             ref={closeRef}
             type="button"
             onClick={onClose}
-            disabled={busy}
+            disabled={busy !== null}
             className="h-11 rounded-lg px-3 text-sm font-semibold underline underline-offset-2 disabled:opacity-50"
           >
             Cerrar
@@ -189,7 +175,7 @@ export function InstagramSheet({ reportId, images, initialCaption, approved, onC
         <button
           type="button"
           onClick={publish}
-          disabled={busy || !captionValid || used.length === 0}
+          disabled={busy !== null || !captionValid || used.length === 0}
           className="mt-1 h-12 w-full rounded-lg bg-[var(--baliza)] text-base font-bold text-[var(--mar)] disabled:opacity-60"
         >
           {busy ? 'Publicando…' : 'Publicar'}
@@ -200,29 +186,21 @@ export function InstagramSheet({ reportId, images, initialCaption, approved, onC
 }
 
 /** Crea una publicación nueva con el mismo formato y descripción que una que falló. */
-export function RetryInstagramButton({ reportId, format, caption }: { reportId: string; format: IgFormat; caption: string }) {
+export function RetryInstagramButton({ reportId, format, caption }: { reportId: string; format: InstagramFormat; caption: string }) {
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function retry() {
-    setBusy(true);
-    setError(null);
-    try {
+  const { busy, error, run } = useAction();
+  const retry = () =>
+    run('retry', async () => {
       const err = await postInstagram(reportId, format, caption);
-      if (err) setError(err);
-      else router.refresh();
-    } catch {
-      setError('No hay conexión. Probá de nuevo.');
-    } finally {
-      setBusy(false);
-    }
-  }
+      if (err) return err;
+      router.refresh();
+    });
   return (
     <>
       <button
         type="button"
         onClick={retry}
-        disabled={busy}
+        disabled={busy !== null}
         className="mt-1 h-11 rounded-lg border border-[var(--mar)] px-3 text-sm font-semibold disabled:opacity-50"
       >
         {busy ? 'Reintentando…' : 'Reintentar'}
