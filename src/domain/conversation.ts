@@ -172,7 +172,8 @@ function stepMenuChoice(s: ConvSnapshot, choice: MenuChoice): StepResult {
   const base: ConvSnapshot = { ...s, failedAttempts: 0 };
   switch (choice) {
     case 'report':
-      return { next: { ...base, state: 'idle' }, actions: [{ type: 'ask_report' }] };
+      // Reporte nuevo: si había un borrador a medias, se descarta.
+      return { next: { state: 'idle', correctionCount: 0, failedAttempts: 0 }, actions: [{ type: 'ask_report' }] };
     case 'plate_query':
       return askPlate(base);
     case 'admin':

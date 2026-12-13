@@ -414,6 +414,11 @@ describe('step: menú numerado (R30)', () => {
     expect(r3.actions).toEqual([{ type: 'handoff' }]);
     expect(r3.next.state).toBe('handoff');
   });
+
+  it('1 con un borrador a medias empieza de cero', () => {
+    const info = step(step(idle, xev({ missingFields: ['when'] })).next, xev({ intent: 'unclear' })).next;
+    expect(step(info, { type: 'menu_choice', choice: 'report' }).next).toEqual(idle);
+  });
 });
 
 describe('step: inertes', () => {

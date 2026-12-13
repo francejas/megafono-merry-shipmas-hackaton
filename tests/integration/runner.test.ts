@@ -687,6 +687,29 @@ describe('menú numerado y consulta de patente (R30)', () => {
     expect((await getConv()).state).toBe('handoff');
   });
 
+  it.each([
+    ['"1" con un borrador a medias', 'awaiting_info', '1'],
+    ['una fila en idle que quedó con el borrador anterior', 'idle', null],
+  ] as const)('%s: el reporte nuevo no arrastra nada del viejo', async (_case, state, reply) => {
+    ext.mockResolvedValueOnce(X({ missingFields: ['when'] }));
+    await say('Me robaron la bici en Güemes');
+    await run();
+    await showMenu();
+    await db.update(conversations).set({ state }).where(eq(conversations.id, convId));
+    if (reply) {
+      await say(reply);
+      await run();
+    }
+    ext.mockResolvedValue(X({ category: 'pozo', summary: 'Pozo.', locationText: undefined }));
+    await say('Hay un pozo enorme');
+    await run();
+    expect(ext.mock.lastCall![0].previousDraft).toBeUndefined();
+    expect(w.calls.at(-1)!.text).not.toContain('Güemes');
+    await press('confirm');
+    await press('consent_yes');
+    expect((await allReports())[0]).toMatchObject({ originalText: 'Hay un pozo enorme', lat: null, addressText: null });
+  });
+
   it('un "2" sin menú previo va a la IA como siempre', async () => {
     ext.mockResolvedValue(X({ intent: 'unclear', category: undefined }));
     await say('2');

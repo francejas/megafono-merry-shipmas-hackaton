@@ -570,6 +570,11 @@ export async function runConversation(conversationId: string, deps: RunnerDeps =
   let failedAttempts = conv.failedAttempts;
   let draftStartedAt = conv.draftStartedAt;
   let pausedUntil = conv.botPausedUntil;
+  if (state === 'idle' || state === 'awaiting_plate') {
+    // Sin borrador en curso: si la fila guarda uno viejo, sus mensajes no son del próximo reporte.
+    draft = null;
+    draftStartedAt = null;
+  }
 
   if (pausedUntil && pausedUntil.getTime() > now().getTime()) return;
   if (pausedUntil && (state === 'handoff' || state === 'paused')) {
