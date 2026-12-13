@@ -107,6 +107,15 @@ export function directDatabaseUrl(source: Pick<Env, 'DATABASE_URL' | 'DATABASE_U
   return source.DATABASE_URL_UNPOOLED ?? source.DATABASE_URL;
 }
 
+const isLocal = (url: string) => ['localhost', '127.0.0.1', '[::1]'].includes(URL.parse(url)?.hostname ?? '');
+
+/** Los links que reciben los vecinos se arman con PUBLIC_BASE_URL: con una base remota no puede ser local. */
+export function checkPublicBaseUrl(source: Pick<Env, 'PUBLIC_BASE_URL' | 'DATABASE_URL'> = env): void {
+  if (isLocal(source.PUBLIC_BASE_URL) && !isLocal(source.DATABASE_URL)) {
+    throw new Error('PUBLIC_BASE_URL es local pero la base de datos no: poné la dirección pública de la web');
+  }
+}
+
 /** Devuelve el valor de una variable opcional o falla con un mensaje claro. */
 export function requireEnv(key: keyof Env, source: Env = env): string {
   const value = source[key];

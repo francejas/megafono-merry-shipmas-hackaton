@@ -1,7 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/src/db/client';
 import { publications, reports, type Publication, type PublicationStatus, type ReportStatus } from '@/src/db/schema';
-import { goesToChannel, type Category } from '@/src/domain/categories';
+import { goesToChannel } from '@/src/domain/categories';
 import { notifyEvent } from '@/src/events/notify';
 import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
@@ -104,7 +104,7 @@ export async function approveInTx(
   const jobs: PendingJob[] = [{ queue: QUEUES.deriveMedia, data: { reportId } }];
   let channelPublicationId: string | undefined;
   // Un reporte resuelto no sale al Canal: publicarlo como alerta vigente desinformaría.
-  if (status !== 'resolved' && goesToChannel(report.category as Category, report.subtype ?? undefined)) {
+  if (status !== 'resolved' && goesToChannel(report.category, report.subtype ?? undefined)) {
     const last = await lastChannelPublication(tx, reportId);
     if (last?.status === 'queued' && isStale(last, new Date())) {
       // Una `queued` vieja nunca salió (se perdió el encolado): se vuelve a encolar. El reclamo atómico

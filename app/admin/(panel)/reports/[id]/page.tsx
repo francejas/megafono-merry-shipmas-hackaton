@@ -7,7 +7,6 @@ import { getAdminContext } from '@/src/auth/guards';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import { contacts, plateMatches, publications, reportMedia, reports, type OriginalConsent } from '@/src/db/schema';
-import type { Category } from '@/src/domain/categories';
 import { channelTextForReport } from '@/src/publish/channel/text';
 import { buildInstagramCaption } from '@/src/domain/texts';
 import { canRetryChannel } from '@/src/reports/approve';
@@ -65,7 +64,7 @@ async function ReportContent({ params }: { params: PageProps<'/admin/reports/[id
     .from(plateMatches)
     .where(or(eq(plateMatches.theftReportId, id), eq(plateMatches.sightingReportId, id)));
 
-  const category = report.category as Category;
+  const category = report.category;
   // "Copiar para Canal" está siempre disponible: goesToChannel solo decide la publicación automática al aprobar.
   const channelText = channelTextForReport(report);
   const instagramCaption = buildInstagramCaption(

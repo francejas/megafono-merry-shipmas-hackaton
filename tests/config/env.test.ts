@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directDatabaseUrl, parseEnv, requireEnv } from '@/src/config/env';
+import { checkPublicBaseUrl, directDatabaseUrl, parseEnv, requireEnv } from '@/src/config/env';
 
 const minimalValidEnv = {
   NODE_ENV: 'test',
@@ -95,6 +95,16 @@ describe('directDatabaseUrl', () => {
     const e = parseEnv({ ...minimalValidEnv, DATABASE_URL_UNPOOLED: 'postgres://directa/db' });
     expect(directDatabaseUrl(e)).toBe('postgres://directa/db');
   });
+});
+
+it.each([
+  ['web local y base remota: falla', 'http://localhost:3000', 'postgres://u:p@db.example.com/x', true],
+  ['web pública y base remota', 'https://x.test', 'postgres://u:p@db.example.com/x', false],
+  ['web local y base local', 'http://localhost:3000', 'postgres://u:p@localhost:5432/x', false],
+])('checkPublicBaseUrl, %s', (_caso, PUBLIC_BASE_URL, DATABASE_URL, falla) => {
+  const check = () => checkPublicBaseUrl({ PUBLIC_BASE_URL, DATABASE_URL });
+  if (falla) expect(check).toThrow('PUBLIC_BASE_URL');
+  else expect(check).not.toThrow();
 });
 
 describe('requireEnv', () => {

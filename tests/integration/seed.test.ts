@@ -23,7 +23,7 @@ import {
 } from '@/src/db/schema';
 import { resetDemo } from '@/src/demo/reset';
 import { seedDemo } from '@/src/demo/seed';
-import { CATEGORIES, asksContactConsent, type Category } from '@/src/domain/categories';
+import { CATEGORIES, asksContactConsent } from '@/src/domain/categories';
 import { isInMdp } from '@/src/domain/geo';
 import { QUEUES, enqueueJob, stopBoss } from '@/src/jobs/boss';
 import { LocalDiskStorage } from '@/src/media/storage';
@@ -76,7 +76,7 @@ describe('seedDemo', () => {
       expect(c.displayName).toBeNull();
       expect(c.externalId).toMatch(/^seed-\d\d$/);
       const hasPhone = c.phone !== null;
-      expect(hasPhone).toBe(r.contactPublicConsent && asksContactConsent(r.category as Category));
+      expect(hasPhone).toBe(r.contactPublicConsent && asksContactConsent(r.category));
       if (hasPhone) expect(c.phone).toMatch(/^54922300000\d\d$/);
     }
     expect(rows.some(({ c }) => c.phone)).toBe(true);

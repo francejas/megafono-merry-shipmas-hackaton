@@ -1,5 +1,4 @@
 import { env } from '@/src/config/env';
-import type { Category } from '@/src/domain/categories';
 import { buildChannelText } from '@/src/domain/texts';
 import type { Report } from '@/src/db/schema';
 
@@ -9,7 +8,7 @@ export function channelTextForReport(
 ): string {
   return buildChannelText(
     {
-      category: r.category as Category,
+      category: r.category,
       subtype: r.subtype ?? undefined,
       summary: r.summary ?? '',
       zone: r.addressText ?? undefined,

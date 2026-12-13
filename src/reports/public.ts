@@ -45,7 +45,7 @@ export function toPublicReport(
 ): PublicReport {
   if (!isOneOf(PUBLIC_STATUSES, r.status)) throw new Error(`Estado no público: ${r.status}`);
   const approved = isOneOf(APPROVED_OR_RESOLVED, r.status);
-  const category = r.category as Category;
+  const category = r.category;
   const out: PublicReport = {
     id: r.id,
     category,
@@ -132,7 +132,7 @@ export async function listMapPins() {
     .limit(PUBLIC_LIST_LIMIT);
   return rows.map(({ status, ...r }) => ({
     ...r,
-    category: r.category as Category,
+    category: r.category,
     subtype: r.subtype ?? undefined,
     lat: r.lat!,
     lng: r.lng!,
