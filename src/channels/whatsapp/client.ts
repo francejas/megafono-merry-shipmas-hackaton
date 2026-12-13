@@ -72,11 +72,12 @@ function clip(s: string, max: number): string {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
 }
 
-/** Respuesta no 2xx de la Graph API; `status` permite distinguir fallos transitorios (429/5xx). */
+/** Respuesta no 2xx de la Graph API; `status` distingue los fallos transitorios (429/5xx) y `code` es el de Meta, p. ej. 131047. */
 export class WhatsAppApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: number,
   ) {
     super(message);
     this.name = 'WhatsAppApiError';
@@ -84,15 +85,11 @@ export class WhatsAppApiError extends Error {
 }
 
 async function failure(res: Response, what: string): Promise<WhatsAppApiError> {
-  let detail = '';
-  try {
-    const body = (await res.json()) as { error?: { message?: string } };
-    detail = body.error?.message ?? '';
-  } catch {
-    // cuerpo no JSON: alcanza con el status
-  }
+  // Si el cuerpo no es JSON, alcanza con el status.
+  const body = (await res.json().catch(() => null)) as { error?: { message?: string; code?: number } } | null;
+  const detail = body?.error?.message;
   // Nunca se incluye el token ni los headers en el mensaje.
-  return new WhatsAppApiError(`WhatsApp ${what} falló (${res.status})${detail ? `: ${detail}` : ''}`, res.status);
+  return new WhatsAppApiError(`WhatsApp ${what} falló (${res.status})${detail ? `: ${detail}` : ''}`, res.status, body?.error?.code);
 }
 
 export function createWhatsAppClient(deps: WhatsAppClientDeps = {}): WhatsAppClient {
