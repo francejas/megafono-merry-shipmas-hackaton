@@ -94,14 +94,16 @@ async function inbound(kind: 'text' | 'audio' | 'location', fields: Partial<type
   return m;
 }
 const say = (text: string) => inbound('text', { text }, { type: 'text', text: { body: text } });
-async function press(id: ButtonId) {
-  await db.insert(messages).values({
+const tap = (id: ButtonId) =>
+  db.insert(messages).values({
     conversationId: convId,
     direction: 'in',
     externalId: `wamid.in${++seq}`,
     kind: 'button',
     raw: { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id, title: id } } },
   });
+async function press(id: ButtonId) {
+  await tap(id);
   await run();
 }
 const getConv = async () => (await db.select().from(conversations).where(eq(conversations.id, convId)))[0];
@@ -303,6 +305,15 @@ describe('runConversation', () => {
     expect(w.calls[0].text).toContain('admin');
   });
 
+  it('lo que sigue a un handoff en la misma tanda queda procesado, sin IA ni respuesta', async () => {
+    await tap('admin');
+    await say('¿me leen?');
+    await run();
+    expect(ext).not.toHaveBeenCalled();
+    expect(w.calls.map((c) => c.text)).toEqual([expect.stringContaining('un admin te va a contestar')]);
+    expect((await db.select().from(messages)).every((m) => m.processedAt !== null)).toBe(true);
+  });
+
   it('resolved marca como resuelto el último reporte activo del contacto', async () => {
     await publish();
     const [report] = await allReports();
@@ -445,13 +456,7 @@ describe('atomicidad y reintentos (I-1)', () => {
     await say('Me robaron la bici en Güemes');
     await run();
     await press('confirm');
-    await db.insert(messages).values({
-      conversationId: convId,
-      direction: 'in',
-      externalId: 'wamid.consent',
-      kind: 'button',
-      raw: { type: 'interactive', interactive: { type: 'button_reply', button_reply: { id: 'consent_yes' } } },
-    });
+    await tap('consent_yes');
     // En el evento del consentimiento now() se llama 1 vez al crear el reporte y 1 al marcar processedAt:
     // la 2ª llamada ocurre con el reporte ya insertado y dentro de la transacción.
     let calls = 0;

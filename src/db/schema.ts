@@ -13,6 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { Category } from '@/src/domain/categories';
+import type { ConvDraft } from '@/src/domain/conversation';
 import type { Extraction } from '@/src/llm/schema';
 
 // Columnas enumeradas: `text` tipado con uniones TS (sin enums de Postgres).
@@ -70,7 +71,7 @@ export const conversations = pgTable(
       .references(() => contacts.id, { onDelete: 'cascade' }),
     channel: text('channel').$type<Channel>().notNull(),
     state: text('state').$type<ConversationState>().notNull().default('idle'),
-    draft: jsonb('draft').$type<Record<string, unknown>>(),
+    draft: jsonb('draft').$type<ConvDraft>(),
     correctionCount: integer('correction_count').notNull().default(0),
     failedAttempts: integer('failed_attempts').notNull().default(0),
     botPausedUntil: tstz('bot_paused_until'),

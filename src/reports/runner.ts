@@ -1,6 +1,12 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt } from 'drizzle-orm';
-import { copy, type ConfirmationDraft } from '@/src/bot/copy';
-import { WhatsAppApiError, createWhatsAppClient, type WhatsAppClient } from '@/src/channels/whatsapp/client';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, type SQL } from 'drizzle-orm';
+import { copy } from '@/src/bot/copy';
+import {
+  WhatsAppApiError,
+  createWhatsAppClient,
+  type WaButton,
+  type WhatsAppClient,
+} from '@/src/channels/whatsapp/client';
+import { buttonIdOf, mediaIdOf } from '@/src/channels/whatsapp/parse';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import {
@@ -11,8 +17,11 @@ import {
   type Contact,
   type Conversation,
   type Message,
+  type Report,
 } from '@/src/db/schema';
 import {
+  BUTTON_IDS,
+  IDLE,
   step,
   type BotAction,
   type ButtonId,
@@ -28,7 +37,6 @@ import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { LlmUnavailableError, extract as defaultExtract, type ExtractInput } from '@/src/llm/extract';
 import type { Extraction } from '@/src/llm/schema';
-import type { Category } from '@/src/domain/categories';
 import { newMediaKey, type MediaStorage } from '@/src/media/storage';
 import { getMediaStorage } from '@/src/media/storage-instance';
 import {
@@ -57,69 +65,45 @@ const CLOSING_WINDOW_MS = 30 * 60 * 1000;
 /** "1", "2" o "3", con espacios y opcionalmente un punto o paréntesis al final (R30). */
 const MENU_REPLY = /^\s*([123])\s*[.)]?\s*$/;
 const MENU_CHOICES: Record<string, MenuChoice> = { '1': 'report', '2': 'plate_query', '3': 'admin' };
-const BUTTON_IDS: ReadonlySet<string> = new Set<ButtonId>([
-  'confirm',
-  'correct',
-  'admin',
-  'consent_with_name',
-  'consent_without_name',
-  'consent_yes',
-  'consent_no',
-  'contact_yes',
-  'contact_no',
-]);
 const MEDIA_KINDS = new Set(['audio', 'image', 'video']);
 
-type Item = { type: 'button'; id: ButtonId; msg: Message } | { type: 'group'; msgs: Message[] };
+/** Mensajes que se atienden juntos: un botón solo, o una tanda de otros mensajes seguidos. */
+type Item = { msgs: Message[]; button?: ButtonId };
 
-interface Ctx {
-  conv: Conversation;
+interface Ctx extends Required<Omit<RunnerDeps, 'lastAttempt'>> {
+  convId: string;
   contact: Contact;
-  to: string;
   snapshot: ConvSnapshot;
   draftStartedAt: Date | null;
   pausedUntil: Date | null;
-  wa: () => WhatsAppClient;
-  storage: () => MediaStorage;
-  extract: (input: ExtractInput) => Promise<Extraction>;
-  geocode: (text: string) => Promise<GeocodeResult | null>;
-  now: () => Date;
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Id del botón o fila de lista que tocó el vecino, tal como llegó de Meta. */
-function buttonIdOf(m: Message): string | undefined {
-  if (!isObj(m.raw)) return undefined;
-  const interactive = isObj(m.raw.interactive) ? m.raw.interactive : {};
-  const reply = isObj(interactive.button_reply)
-    ? interactive.button_reply
-    : isObj(interactive.list_reply)
-      ? interactive.list_reply
-      : undefined;
-  const id = reply?.id ?? (isObj(m.raw.button) ? m.raw.button.payload : undefined);
-  return typeof id === 'string' ? id : undefined;
+/** El estado guardado, como lo espera el dominio: con borrador solo si hay un reporte en curso. */
+function snapshotOf({ state, draft, correctionCount, failedAttempts }: Conversation): ConvSnapshot {
+  const counters = { correctionCount, failedAttempts };
+  switch (state) {
+    case 'awaiting_info':
+    case 'awaiting_confirmation':
+    case 'awaiting_consent':
+      return draft ? { ...counters, state, draft } : { ...counters, state: 'idle' };
+    case 'paused': // ya no se escribe
+      return { ...counters, state: 'handoff' };
+    default:
+      return { ...counters, state };
+  }
 }
 
-function mediaIdOf(m: Message): string | undefined {
-  if (!isObj(m.raw) || !isObj(m.raw[m.kind])) return undefined;
-  const id = (m.raw[m.kind] as Obj).id;
-  return typeof id === 'string' ? id : undefined;
-}
-
-/** Agrupa mensajes consecutivos que no son botones en un solo evento de extracción. */
+/** Los botones desconocidos no forman un evento. */
 function buildItems(pending: Message[]): Item[] {
   const items: Item[] = [];
   for (const m of pending) {
+    const last = items.at(-1);
     if (m.kind === 'button') {
-      const id = buttonIdOf(m);
-      if (id && BUTTON_IDS.has(id)) items.push({ type: 'button', id: id as ButtonId, msg: m });
-      continue;
-    }
-    const last = items[items.length - 1];
-    if (last?.type === 'group') last.msgs.push(m);
-    else items.push({ type: 'group', msgs: [m] });
+      const id = buttonIdOf(m.raw);
+      const button = BUTTON_IDS.find((b) => b === id);
+      if (button) items.push({ msgs: [m], button });
+    } else if (last && !last.button) last.msgs.push(m);
+    else items.push({ msgs: [m] });
   }
   return items;
 }
@@ -141,13 +125,17 @@ function parseDate(iso: string | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-async function send(ctx: Ctx, text: string, buttons?: { id: ButtonId; title: string }[]): Promise<void> {
+interface Reply {
+  text: string;
+  buttons?: WaButton[];
+}
+
+async function send(ctx: Ctx, { text, buttons }: Reply): Promise<void> {
+  const to = ctx.contact.phone ?? ctx.contact.externalId;
   try {
-    const wamid = buttons
-      ? await ctx.wa().sendButtons(ctx.to, text, buttons)
-      : await ctx.wa().sendText(ctx.to, text);
+    const wamid = buttons ? await ctx.wa.sendButtons(to, text, buttons) : await ctx.wa.sendText(to, text);
     await db.insert(messages).values({
-      conversationId: ctx.conv.id,
+      conversationId: ctx.convId,
       direction: 'out',
       externalId: wamid || null,
       kind: buttons ? 'button' : 'text',
@@ -157,7 +145,7 @@ async function send(ctx: Ctx, text: string, buttons?: { id: ButtonId; title: str
   } catch (err) {
     // Los envíos van DESPUÉS del commit de los efectos: un fallo acá nunca reintenta el trabajo
     // (los efectos ya están guardados). El vecino puede volver a escribir.
-    console.error(`[runner] no se pudo enviar el mensaje (conversationId=${ctx.conv.id})`, describeError(err));
+    console.error(`[runner] no se pudo enviar el mensaje (conversationId=${ctx.convId})`, describeError(err));
   }
 }
 
@@ -170,23 +158,22 @@ export function isTransient(err: unknown): boolean {
 
 async function downloadMedia(ctx: Ctx, m: Message): Promise<{ bytes: Uint8Array; mimeType: string } | null> {
   if (m.mediaKey) {
-    const stored = await ctx.storage().get(m.mediaKey);
+    const stored = await ctx.storage.get(m.mediaKey);
     if (stored) return { bytes: stored.bytes, mimeType: stored.mime };
   }
-  const mediaId = mediaIdOf(m);
+  const mediaId = mediaIdOf(m.raw, m.kind);
   if (!mediaId) return null;
   try {
-    const { bytes, mimeType } = await ctx.wa().downloadMedia(mediaId);
+    const { bytes, mimeType } = await ctx.wa.downloadMedia(mediaId);
     const key = newMediaKey(mimeType);
-    await ctx.storage().put(key, bytes, mimeType);
+    await ctx.storage.put(key, bytes, mimeType);
     await db.update(messages).set({ mediaKey: key }).where(eq(messages.id, m.id));
-    m.mediaKey = key;
     return { bytes, mimeType };
   } catch (err) {
     if (isTransient(err)) throw err;
     // Error permanente (404, mime no soportado...): reintentar no lo arregla. Se sigue sin el archivo.
     console.error(
-      `[runner] no se pudo descargar la media (conversationId=${ctx.conv.id}, messageId=${m.id})`,
+      `[runner] no se pudo descargar la media (conversationId=${ctx.convId}, messageId=${m.id})`,
       describeError(err),
     );
     return null;
@@ -216,7 +203,7 @@ async function deterministicEvent(ctx: Ctx, group: Message[]): Promise<ConvEvent
     if (plate) return { type: 'plate_reply', plate };
   }
   const choice = MENU_REPLY.exec(m.text)?.[1];
-  if (choice && (await lastOutboundText(ctx.conv.id)) === copy.menu()) {
+  if (choice && (await lastOutboundText(ctx.convId)) === copy.menu()) {
     return { type: 'menu_choice', choice: MENU_CHOICES[choice]! };
   }
   return null;
@@ -237,7 +224,7 @@ async function afterReportWindow(ctx: Ctx): Promise<'fresh' | 'closed' | undefin
     .from(messages)
     .where(
       and(
-        eq(messages.conversationId, ctx.conv.id),
+        eq(messages.conversationId, ctx.convId),
         eq(messages.direction, 'out'),
         eq(messages.text, copy.closing()),
         gte(messages.createdAt, r.createdAt),
@@ -260,281 +247,193 @@ async function extractionEvent(ctx: Ctx, group: Message[]): Promise<Extract<Conv
       mimeType: media?.mimeType,
     });
   }
-  const previous = ctx.snapshot.draft;
-  const extraction = await ctx.extract({ messages: input, previousDraft: previous?.extraction, now: ctx.now() });
+  const extraction = await ctx.extract({
+    messages: input,
+    previousDraft: ctx.snapshot.draft?.extraction,
+    now: ctx.now(),
+  });
 
   // Si falla algo antes de este punto no se guarda nada: el trabajo se reintenta entero.
   for (const t of extraction.transcripts) {
     if (group.some((m) => m.id === t.messageId)) {
       await db.update(messages).set({ transcript: t.text }).where(eq(messages.id, t.messageId));
-      const m = group.find((g) => g.id === t.messageId);
-      if (m) m.transcript = t.text;
     }
   }
 
-  const pin = [...group].reverse().find((m) => m.kind === 'location' && m.location)?.location;
-  let geo: GeocodeResult | null;
-  if (pin) {
-    // Ubicación compartida: pin exacto, no se geocodifica.
-    geo = {
-      lat: pin.lat,
-      lng: pin.lng,
-      label: pin.name ?? pin.address ?? 'Ubicación compartida',
-      confidence: 1,
-      source: 'cache',
-    };
-  } else if (extraction.locationText) {
-    geo =
-      previous?.geocode && previous.extraction.locationText === extraction.locationText
-        ? previous.geocode
-        : await ctx.geocode(extraction.locationText);
-  } else {
-    geo = previous?.geocode ?? null;
-  }
-
-  const afterReport =
-    extraction.intent === 'smalltalk' && ctx.snapshot.state === 'idle' ? await afterReportWindow(ctx) : undefined;
   return {
     type: 'extraction',
     extraction,
-    geocode: geo,
+    geocode: await locate(ctx, group, extraction.locationText),
     reportsToday: await countReportsToday(ctx.contact.id, ctx.now()),
-    ...(afterReport ? { afterReport } : {}),
+    afterReport:
+      extraction.intent === 'smalltalk' && ctx.snapshot.state === 'idle' ? await afterReportWindow(ctx) : undefined,
   };
 }
 
-function confirmationOf(d: ConvDraft, originalText: string): ConfirmationDraft | null {
-  const x = d.extraction;
-  if (!x.category) return null;
+/** La ubicación compartida; si no, el lugar que dijo el vecino, que se geocodifica solo si cambió. */
+async function locate(ctx: Ctx, group: Message[], locationText: string | undefined): Promise<GeocodeResult | null> {
+  const pin = group.findLast((m) => m.kind === 'location' && m.location)?.location;
+  if (pin) {
+    const label = pin.name ?? pin.address ?? 'Ubicación compartida';
+    return { lat: pin.lat, lng: pin.lng, label, confidence: 1, source: 'cache' };
+  }
+  const { extraction, geocode: known } = ctx.snapshot.draft ?? {};
+  if (locationText && !(known && extraction?.locationText === locationText)) return ctx.geocode(locationText);
+  return known ?? null;
+}
+
+/** La ficha para confirmar. Sin categoría no hay qué mostrar: se pregunta qué pasó. */
+function cardReply({ extraction: x, geocode }: ConvDraft, offerAdmin: boolean, originalText: string): Reply {
+  if (!x.category) return { text: copy.askMissing(['what']) };
   const v = x.vehicle;
-  const vehicle = [v?.type, v?.brand, v?.model, v?.color].filter(Boolean).join(' ');
   const occurredAt = parseDate(x.occurredAt);
-  return {
+  const card = copy.confirmationCard({
     category: x.category,
     subtype: x.subtype,
     summary: x.summary,
     when: occurredAt ? formatWhen(occurredAt) : undefined,
-    address: d.geocode?.label ?? x.locationText,
-    vehicle: vehicle || undefined,
+    address: geocode?.label ?? x.locationText,
+    vehicle: [v?.type, v?.brand, v?.model, v?.color].filter(Boolean).join(' '),
     plate: v?.plate ?? x.platesInImages[0],
     originalText,
+  });
+  return {
+    text: offerAdmin ? `${card}\n\n${copy.offerAdminLine()}` : card,
+    buttons: [
+      { id: 'confirm', title: 'Confirmar' },
+      { id: 'correct', title: 'Corregir' },
+      { id: 'admin', title: 'Hablar con un admin' },
+    ],
   };
 }
 
-interface ActionScope {
-  /** Inicio del borrador al que se aplican las acciones. */
-  draftStartedAt: Date | null;
-  /** Último mensaje que cuenta para el borrador (el botón que disparó el evento). */
+/** Los mensajes que forman el borrador: desde que empezó y, si el evento es un botón, hasta ese botón. */
+interface DraftRange {
+  draftStartedAt: Date;
   until?: Date;
 }
 
-type EffectResult =
-  | { kind: 'published'; id: string; category: Category; subtype: string | null }
-  | { kind: 'invalid_draft' }
-  | { kind: 'resolved'; ok: boolean };
+/** Lo que dejaron en la base las acciones de un evento, y los trabajos a encolar después del commit. */
+interface Effects {
+  /** Falta si el borrador no tenía categoría: no se puede publicar y se descarta. */
+  report?: Report;
+  resolved?: boolean;
+  jobs: PendingJob[];
+}
 
 /**
  * Efectos en la base de un evento (crear el reporte, resolver, pausar por handoff). Corren DENTRO de la
  * transacción del evento, junto con el estado de la conversación y el cursor `processedAt`: o se guarda
- * todo o nada, así un reintento nunca duplica un reporte ni resuelve el siguiente. Devuelve los trabajos
- * a encolar después del commit.
+ * todo o nada, así un reintento nunca duplica un reporte ni resuelve el siguiente.
  */
-async function applyEffects(
-  ctx: Ctx,
-  tx: Tx,
-  actions: BotAction[],
-  scope: ActionScope,
-): Promise<{ results: Map<BotAction, EffectResult>; jobs: PendingJob[] }> {
-  const results = new Map<BotAction, EffectResult>();
-  const jobs: PendingJob[] = [];
+async function applyEffects(ctx: Ctx, tx: Tx, actions: BotAction[], range: DraftRange): Promise<Effects> {
+  const effects: Effects = { jobs: [] };
   for (const a of actions) {
-    switch (a.type) {
-      case 'create_report': {
-        const category = a.draft.extraction.category;
-        if (!category) {
-          // Borrador sin categoría: no se puede publicar. Se descarta y se avisa que no se entendió.
-          results.set(a, { kind: 'invalid_draft' });
-          ctx.snapshot = { state: 'idle', draft: undefined, correctionCount: 0, failedAttempts: 0 };
-          ctx.draftStartedAt = null;
-          break;
-        }
-        const { report, jobs: reportJobs } = await insertReportFromDraft(tx, ctx.conv.id, a.draft, a.consent, {
-          now: ctx.now(),
-          draftStartedAt: scope.draftStartedAt,
-          until: scope.until,
-        });
-        jobs.push(...reportJobs);
-        results.set(a, { kind: 'published', id: report.id, category, subtype: report.subtype });
-        break;
-      }
-      case 'mark_resolved':
-        results.set(a, { kind: 'resolved', ok: await resolveLatestActiveReport(ctx.contact.id, ctx.now(), tx) });
-        break;
-      case 'handoff':
-        ctx.pausedUntil = new Date(ctx.now().getTime() + HANDOFF_PAUSE_MS);
-        jobs.push({ queue: QUEUES.sendPush, data: { kind: 'handoff', conversationId: ctx.conv.id } });
-        break;
+    if (a.type === 'create_report' && a.draft.extraction.category) {
+      const created = await insertReportFromDraft(tx, ctx.convId, a.draft, a.consent, { now: ctx.now(), ...range });
+      effects.report = created.report;
+      effects.jobs.push(...created.jobs);
+    } else if (a.type === 'mark_resolved') {
+      effects.resolved = await resolveLatestActiveReport(ctx.contact.id, ctx.now(), tx);
+    } else if (a.type === 'handoff') {
+      ctx.pausedUntil = new Date(ctx.now().getTime() + HANDOFF_PAUSE_MS);
+      effects.jobs.push({ queue: QUEUES.sendPush, data: { kind: 'handoff', conversationId: ctx.convId } });
     }
   }
-  return { results, jobs };
+  return effects;
 }
 
-async function deliver(
-  ctx: Ctx,
-  actions: BotAction[],
-  scope: ActionScope,
-  results: Map<BotAction, EffectResult>,
-): Promise<void> {
-  let publishedTo: Extract<EffectResult, { kind: 'published' }> | null = null;
+/** Acciones que siempre contestan lo mismo. */
+const STATIC_REPLIES = {
+  send_emergency: { text: copy.emergency911() },
+  ask_correction: { text: copy.askCorrection() },
+  ask_contact: {
+    text: copy.contactQuestion(),
+    buttons: [
+      { id: 'contact_yes', title: 'Mostrar mi WhatsApp' },
+      { id: 'contact_no', title: 'No mostrar WhatsApp' },
+    ],
+  },
+  send_menu: { text: copy.menu() },
+  send_closing: { text: copy.closing() },
+  ask_report: { text: copy.askReport() },
+  ask_plate: { text: copy.askPlate() },
+  send_daily_limit: { text: copy.dailyLimit() },
+  send_did_not_understand: { text: copy.didNotUnderstand() },
+  handoff: { text: copy.handoffAck() },
+} satisfies Partial<Record<BotAction['type'], Reply>>;
 
-  for (const a of actions) {
-    switch (a.type) {
-      case 'send_emergency':
-        await send(ctx, copy.emergency911());
-        break;
-      case 'ask_missing':
-        await send(ctx, copy.askMissing(a.fields));
-        break;
-      case 'send_card': {
-        const original = await draftOriginalText(ctx.conv.id, scope.draftStartedAt, scope.until);
-        const card = confirmationOf(a.draft, original);
-        if (!card) {
-          await send(ctx, copy.askMissing(['what']));
-          break;
-        }
-        const body = copy.confirmationCard(card) + (a.offerAdmin ? `\n\n${copy.offerAdminLine()}` : '');
-        await send(ctx, body, [
-          { id: 'confirm', title: 'Confirmar' },
-          { id: 'correct', title: 'Corregir' },
-          { id: 'admin', title: 'Hablar con un admin' },
-        ]);
-        break;
-      }
-      case 'ask_correction':
-        await send(ctx, copy.askCorrection());
-        break;
-      case 'ask_consent': {
-        const q = copy.consentQuestion({ hasName: a.options.includes('consent_with_name'), asksContact: false });
-        const buttons = a.options.flatMap((id) => q.buttons.filter((b) => b.id === id)) as {
-          id: ButtonId;
-          title: string;
-        }[];
-        await send(ctx, q.text, buttons);
-        break;
-      }
-      case 'ask_contact':
-        await send(ctx, copy.contactQuestion(), [
-          { id: 'contact_yes', title: 'Mostrar mi WhatsApp' },
-          { id: 'contact_no', title: 'No mostrar WhatsApp' },
-        ]);
-        break;
-      case 'create_report': {
-        const r = results.get(a);
-        if (r?.kind === 'published') publishedTo = r;
-        else await send(ctx, copy.didNotUnderstand());
-        break;
-      }
-      case 'send_published':
-        if (publishedTo) {
-          await send(
-            ctx,
-            copy.published(`${env.PUBLIC_BASE_URL}/r/${publishedTo.id}`, {
-              category: publishedTo.category,
-              subtype: publishedTo.subtype ?? undefined,
-            }),
-          );
-        }
-        break;
-      case 'send_menu':
-        await send(ctx, copy.menu());
-        break;
-      case 'send_closing':
-        await send(ctx, copy.closing());
-        break;
-      case 'ask_report':
-        await send(ctx, copy.askReport());
-        break;
-      case 'ask_plate':
-        await send(ctx, copy.askPlate());
-        break;
-      case 'send_daily_limit':
-        await send(ctx, copy.dailyLimit());
-        break;
-      case 'send_did_not_understand':
-        await send(ctx, copy.didNotUnderstand());
-        break;
-      case 'answer_plate_query': {
-        // El dominio ya manda solo patentes normalizadas; si no, se pide la patente (nunca "no hay reportes" a ciegas).
-        if (!normalizePlate(a.plate)) {
-          await send(ctx, copy.askPlate());
-          break;
-        }
-        const match = await answerPlateQuery(a.plate);
-        await send(
-          ctx,
-          copy.plateQueryResult(
-            match ? { zone: match.zone, when: match.occurredAt ? formatWhen(match.occurredAt) : 'sin fecha' } : null,
-          ),
-        );
-        break;
-      }
-      case 'handoff':
-        await send(ctx, copy.handoffAck());
-        break;
-      case 'mark_resolved': {
-        const r = results.get(a);
-        await send(ctx, r?.kind === 'resolved' && r.ok ? copy.resolvedAck() : copy.didNotUnderstand());
-        break;
-      }
+/** El mensaje que le llega al vecino por una acción. */
+async function replyTo(ctx: Ctx, a: BotAction, range: DraftRange, effects: Effects): Promise<Reply> {
+  switch (a.type) {
+    case 'ask_missing':
+      return { text: copy.askMissing(a.fields) };
+    case 'send_card':
+      return cardReply(a.draft, a.offerAdmin, await draftOriginalText(ctx.convId, range.draftStartedAt, range.until));
+    case 'ask_consent':
+      return copy.consentQuestion(a.hasName);
+    case 'create_report': {
+      const { report } = effects;
+      if (!report) return STATIC_REPLIES.send_did_not_understand;
+      const { category, subtype } = report;
+      return {
+        text: copy.published(`${env.PUBLIC_BASE_URL}/r/${report.id}`, { category, subtype: subtype ?? undefined }),
+      };
     }
+    case 'mark_resolved':
+      return effects.resolved ? { text: copy.resolvedAck() } : STATIC_REPLIES.send_did_not_understand;
+    case 'answer_plate_query': {
+      const match = await answerPlateQuery(a.plate);
+      const when = match?.occurredAt ? formatWhen(match.occurredAt) : 'sin fecha';
+      return { text: copy.plateQueryResult(match && { zone: match.zone, when }) };
+    }
+    default:
+      return STATIC_REPLIES[a.type];
   }
 }
 
-/** Guarda el estado de la conversación y marca como procesados los mensajes del evento. */
-async function persist(ctx: Ctx, ids: string[], executor: Pick<typeof db, 'update'> = db): Promise<void> {
-  const s = ctx.snapshot;
+type Executor = Pick<typeof db, 'update'>;
+
+async function saveState(ctx: Ctx, executor: Executor = db): Promise<void> {
   await executor
     .update(conversations)
     .set({
-      state: s.state,
-      draft: s.draft ? (s.draft as unknown as Record<string, unknown>) : null,
-      correctionCount: s.correctionCount,
-      failedAttempts: s.failedAttempts,
+      ...ctx.snapshot,
+      draft: ctx.snapshot.draft ?? null,
       botPausedUntil: ctx.pausedUntil,
       draftStartedAt: ctx.draftStartedAt,
     })
-    .where(eq(conversations.id, ctx.conv.id));
-  if (ids.length) {
-    await executor.update(messages).set({ processedAt: ctx.now() }).where(inArray(messages.id, ids));
-  }
+    .where(eq(conversations.id, ctx.convId));
 }
 
-async function processItem(ctx: Ctx, item: Item): Promise<void> {
-  const event: ConvEvent =
-    item.type === 'button'
-      ? { type: 'button', id: item.id }
-      : ((await deterministicEvent(ctx, item.msgs)) ?? (await extractionEvent(ctx, item.msgs)));
-  const ids = item.type === 'button' ? [item.msg.id] : item.msgs.map((m) => m.id);
+async function markProcessed(now: Date, where: SQL | undefined, executor: Executor = db): Promise<void> {
+  await executor.update(messages).set({ processedAt: now }).where(where);
+}
 
-  const result = step(ctx.snapshot, event);
-  const startedFor = ctx.draftStartedAt ?? (item.type === 'group' ? item.msgs[0].createdAt : null);
-  const scope: ActionScope = {
-    draftStartedAt: startedFor,
-    until: item.type === 'button' ? item.msg.createdAt : undefined,
-  };
-  ctx.snapshot = result.next;
-  ctx.draftStartedAt = result.next.draft ? startedFor : null;
+const withIds = (msgs: Message[]) => inArray(messages.id, msgs.map((m) => m.id));
+
+async function processItem(ctx: Ctx, { msgs, button }: Item): Promise<void> {
+  const event: ConvEvent = button
+    ? { type: 'button', id: button }
+    : ((await deterministicEvent(ctx, msgs)) ?? (await extractionEvent(ctx, msgs)));
+  const { next, actions } = step(ctx.snapshot, event);
+
+  const firstAt = msgs[0]!.createdAt;
+  const range: DraftRange = { draftStartedAt: ctx.draftStartedAt ?? firstAt, until: button ? firstAt : undefined };
+  ctx.snapshot = next;
+  ctx.draftStartedAt = next.draft ? range.draftStartedAt : null;
 
   // Una sola transacción por evento: efectos + estado + cursor.
-  const { results, jobs } = await db.transaction(async (tx) => {
-    const applied = await applyEffects(ctx, tx, result.actions, scope);
-    await persist(ctx, ids, tx);
+  const effects = await db.transaction(async (tx) => {
+    const applied = await applyEffects(ctx, tx, actions, range);
+    await saveState(ctx, tx);
+    await markProcessed(ctx.now(), withIds(msgs), tx);
     return applied;
   });
 
   // Después del commit: trabajos y envíos. Un fallo en cualquiera se loguea sin reintentar el evento.
-  await enqueueAfterCommit(jobs);
-  await deliver(ctx, result.actions, scope, results);
+  await enqueueAfterCommit(effects.jobs);
+  for (const a of actions) await send(ctx, await replyTo(ctx, a, range, effects));
 }
 
 /**
@@ -542,7 +441,6 @@ async function processItem(ctx: Ctx, item: Item): Promise<void> {
  * Idempotente: sin mensajes sin procesar no hace nada (Meta reintenta y el webhook re-encola).
  */
 export async function runConversation(conversationId: string, deps: RunnerDeps = {}): Promise<void> {
-  const now = deps.now ?? (() => new Date());
   const [row] = await db
     .select({ conv: conversations, contact: contacts })
     .from(conversations)
@@ -551,88 +449,49 @@ export async function runConversation(conversationId: string, deps: RunnerDeps =
   if (!row) return;
   const { conv, contact } = row;
 
-  const markProcessed = (where: ReturnType<typeof and>) =>
-    db.update(messages).set({ processedAt: now() }).where(where);
-  const unprocessedIn = and(
+  const snapshot = snapshotOf(conv);
+  const ctx: Ctx = {
+    convId: conv.id,
+    contact,
+    snapshot,
+    // Sin borrador, una fecha que haya quedado guardada es de un reporte anterior.
+    draftStartedAt: snapshot.draft ? conv.draftStartedAt : null,
+    pausedUntil: conv.botPausedUntil,
+    wa: deps.wa ?? createWhatsAppClient(),
+    storage: deps.storage ?? getMediaStorage(),
+    extract: deps.extract ?? defaultExtract,
+    geocode: deps.geocode ?? defaultGeocode,
+    now: deps.now ?? (() => new Date()),
+  };
+  const unprocessed = and(
     eq(messages.conversationId, conv.id),
     eq(messages.direction, 'in'),
     isNull(messages.processedAt),
   );
 
-  if (contact.blocked) {
-    await markProcessed(unprocessedIn);
-    return;
-  }
-
-  let state = conv.state;
-  let draft = conv.draft as ConvDraft | null;
-  let correctionCount = conv.correctionCount;
-  let failedAttempts = conv.failedAttempts;
-  let draftStartedAt = conv.draftStartedAt;
-  let pausedUntil = conv.botPausedUntil;
-  if (state === 'idle' || state === 'awaiting_plate') {
-    // Sin borrador en curso: si la fila guarda uno viejo, sus mensajes no son del próximo reporte.
-    draft = null;
-    draftStartedAt = null;
-  }
-
-  if (pausedUntil && pausedUntil.getTime() > now().getTime()) return;
-  if (pausedUntil && (state === 'handoff' || state === 'paused')) {
+  if (contact.blocked) return markProcessed(ctx.now(), unprocessed);
+  if (ctx.pausedUntil && ctx.pausedUntil > ctx.now()) return;
+  if (ctx.snapshot.state === 'handoff') {
+    // Pausa sin fecha de fin (la maneja un admin): los mensajes son para el humano, no pasan por la IA.
+    if (!ctx.pausedUntil) return markProcessed(ctx.now(), unprocessed);
     // Terminó la pausa: vuelve a idle. Lo que el vecino escribió durante la pausa era para el admin.
-    await markProcessed(and(unprocessedIn, lt(messages.createdAt, pausedUntil)));
-    state = 'idle';
-    draft = null;
-    correctionCount = 0;
-    failedAttempts = 0;
-    draftStartedAt = null;
-    pausedUntil = null;
-    await db
-      .update(conversations)
-      .set({ state, draft: null, correctionCount, failedAttempts, botPausedUntil: null, draftStartedAt: null })
-      .where(eq(conversations.id, conv.id));
+    await markProcessed(ctx.now(), and(unprocessed, lt(messages.createdAt, ctx.pausedUntil)));
+    ctx.snapshot = IDLE;
+    ctx.pausedUntil = null;
+    await saveState(ctx);
   }
 
-  const pending = await db.select().from(messages).where(unprocessedIn).orderBy(asc(messages.createdAt), asc(messages.id));
+  const pending = await db.select().from(messages).where(unprocessed).orderBy(asc(messages.createdAt), asc(messages.id));
   if (pending.length === 0) return;
+  // Solo los que se cargaron al inicio: los que llegaron durante la corrida esperan al próximo trabajo.
+  const discardPending = () => markProcessed(ctx.now(), and(unprocessed, withIds(pending)));
 
-  if (state === 'handoff' || state === 'paused') {
-    // Pausa sin fecha de fin (la maneja un admin): el bot no responde. Los mensajes se marcan como
-    // procesados, pero sin pasar por Gemini ni contestar: son para el humano.
-    await markProcessed(unprocessedIn);
-    return;
-  }
-
-  const ctx: Ctx = {
-    conv,
-    contact,
-    to: contact.phone ?? contact.externalId,
-    snapshot: { state, draft: draft ?? undefined, correctionCount, failedAttempts },
-    draftStartedAt,
-    pausedUntil,
-    wa: (() => {
-      let c = deps.wa;
-      return () => (c ??= createWhatsAppClient());
-    })(),
-    storage: (() => {
-      let s = deps.storage;
-      return () => (s ??= getMediaStorage());
-    })(),
-    extract: deps.extract ?? ((input) => defaultExtract(input)),
-    geocode: deps.geocode ?? ((text) => defaultGeocode(text)),
-    now,
-  };
-
-  // Cada evento se guarda al terminar: si Gemini cae (LlmUnavailableError) en uno, los anteriores
+  // Cada evento se guarda al terminar: si la IA cae (LlmUnavailableError) en uno, los anteriores
   // quedan hechos y los pendientes se reintentan con el trabajo.
-  const items = buildItems(pending);
   try {
-    for (const item of items) {
-      if (ctx.snapshot.state === 'handoff' || ctx.snapshot.state === 'paused') {
-        // Pasó a un admin en esta misma tanda: el resto ya no es para el bot.
-        await persist(ctx, item.type === 'button' ? [item.msg.id] : item.msgs.map((m) => m.id));
-        continue;
-      }
+    for (const item of buildItems(pending)) {
       await processItem(ctx, item);
+      if (ctx.snapshot.state === 'handoff') break;
     }
   } catch (err) {
     // Un error fatal de la IA (B-5) no se arregla reintentando: se descarta enseguida. Cualquier otro error
@@ -646,14 +505,10 @@ export async function runConversation(conversationId: string, deps: RunnerDeps =
       describeError(err),
       err instanceof Error && err.cause ? `causa: ${describeError(err.cause)}` : '',
     );
-    await markProcessed(and(unprocessedIn, inArray(messages.id, pending.map((m) => m.id))));
-    await send(ctx, copy.processingFailed());
+    await discardPending();
+    await send(ctx, { text: copy.processingFailed() });
     return;
   }
-
-  // Botones desconocidos: sin evento, pero quedan procesados. Solo los que se cargaron al inicio:
-  // los que llegaron durante la corrida esperan al próximo trabajo.
-  const handled = new Set(items.flatMap((i) => (i.type === 'button' ? [i.msg.id] : i.msgs.map((m) => m.id))));
-  const unknown = pending.filter((m) => !handled.has(m.id)).map((m) => m.id);
-  if (unknown.length) await markProcessed(inArray(messages.id, unknown));
+  // Sin evento propio: los botones desconocidos y, si pasó a un admin en esta tanda, los mensajes que siguen.
+  await discardPending();
 }
