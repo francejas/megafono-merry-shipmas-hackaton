@@ -1,23 +1,14 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
-import { contactRecipient, createWhatsAppClient, type WhatsAppClient } from '@/src/channels/whatsapp/client';
 import { copy } from '@/src/bot/copy';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
-import { contacts, conversations, messages, plateMatches, reports, type Report } from '@/src/db/schema';
-import { describeError } from '@/src/errors';
+import { plateMatches, reports, type Report } from '@/src/db/schema';
 import { notifyEvent } from '@/src/events/notify';
 import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
+import { notifyNeighbor, type NotifyNeighborDeps } from '@/src/reports/notify-neighbor';
 import { findMatches } from '@/src/reports/plate-match';
-
-const DAY_MS = 24 * 3600_000;
-const TEMPLATE = 'vehiculo_visto';
-
-export interface PlateMatchDeps {
-  wa?: WhatsAppClient;
-  now?: () => Date;
-}
 
 /** `dd/MM HH:mm` en la zona horaria de visualización. */
 function formatWhen(d: Date): string {
@@ -36,42 +27,10 @@ function formatWhen(d: Date): string {
   return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
 }
 
-async function notifyOwner(theft: Report, sighting: Report, deps: PlateMatchDeps): Promise<boolean> {
-  const now = (deps.now ?? (() => new Date()))();
-  const [contact] = await db.select().from(contacts).where(eq(contacts.id, theft.contactId));
-  const to = contact ? contactRecipient(contact) : null;
-  if (!to) return false;
-  const [conv] = await db
-    .select()
-    .from(conversations)
-    .where(eq(conversations.contactId, theft.contactId))
-    .orderBy(sql`${conversations.lastInboundAt} desc nulls last`)
-    .limit(1);
+function notifyOwner(theft: Report, sighting: Report, deps: NotifyNeighborDeps): Promise<boolean> {
   const zone = sighting.addressText ?? 'Mar del Plata';
   const when = formatWhen(sighting.occurredAt ?? sighting.createdAt);
-  const inWindow = !!conv?.lastInboundAt && now.getTime() - conv.lastInboundAt.getTime() < DAY_MS;
-  let wamid: string;
-  let text: string;
-  try {
-    const wa = deps.wa ?? createWhatsAppClient();
-    if (inWindow) {
-      text = copy.plateMatchNotice(zone, when);
-      wamid = await wa.sendText(to, text);
-    } else {
-      text = `[plantilla ${TEMPLATE}] ${zone}, ${when}`;
-      wamid = await wa.sendTemplate(to, TEMPLATE, [zone, when]);
-    }
-  } catch (err) {
-    console.error('[plate-match] falló el aviso al vecino', { reportId: theft.id, error: describeError(err) });
-    return false;
-  }
-  if (conv) {
-    await db
-      .insert(messages)
-      .values({ conversationId: conv.id, direction: 'out', externalId: wamid || null, kind: 'text', text, processedAt: now })
-      .onConflictDoNothing();
-  }
-  return true;
+  return notifyNeighbor(theft.id, copy.plateMatchNotice(zone, when), deps, { name: 'vehiculo_visto', params: [zone, when] });
 }
 
 /**
@@ -79,7 +38,7 @@ async function notifyOwner(theft: Report, sighting: Report, deps: PlateMatchDeps
  * único push del reporte (R31): uno de coincidencia (cuyo "Aprobar" aprueba ESTE reporte, la alerta que va al
  * Canal) si hay coincidencia exacta, o el push urgente normal si no la hay. Los robos no buscan ni pushean acá.
  */
-export async function handlePlateMatch(reportId: string, deps: PlateMatchDeps = {}): Promise<void> {
+export async function handlePlateMatch(reportId: string, deps: NotifyNeighborDeps = {}): Promise<void> {
   const [report] = await db.select().from(reports).where(eq(reports.id, reportId));
   if (!report || report.category === 'robo') return;
   const candidates = await findMatches(report);

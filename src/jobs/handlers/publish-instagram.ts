@@ -1,10 +1,9 @@
-import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { copy } from '@/src/bot/copy';
-import { contactRecipient, createWhatsAppClient, type WhatsAppClient } from '@/src/channels/whatsapp/client';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
-import { contacts, conversations, messages, publications, reportMedia, reports, type Publication } from '@/src/db/schema';
+import { publications, reportMedia, type Publication } from '@/src/db/schema';
 import { notifyEvent } from '@/src/events/notify';
 import { INSTAGRAM_QUEUE_OPTIONS } from '@/src/jobs/boss';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
@@ -20,17 +19,14 @@ import {
 } from '@/src/publish/instagram';
 import { describeError } from '@/src/errors';
 import { UNCONFIRMED_ERROR } from '@/src/publish/stale';
+import { notifyNeighbor, type NotifyNeighborDeps } from '@/src/reports/notify-neighbor';
 import { isTransient } from '@/src/reports/runner';
 
-const DAY_MS = 24 * 3600_000;
 const ERROR_MAX = 500;
 /** Lo que ve el admin ante un error que no es de la Graph API (base, imágenes, bug): nunca el mensaje crudo. */
 export const INSTAGRAM_INTERNAL_ERROR = 'No se pudo publicar en Instagram por un error interno. Probá de nuevo en un rato.';
 
-export interface PublishInstagramDeps extends InstagramDeps {
-  wa?: WhatsAppClient;
-  now?: () => Date;
-}
+export type PublishInstagramDeps = InstagramDeps & NotifyNeighborDeps;
 
 /** Selección de imágenes según el formato: post e historia, la primera; carrusel, las primeras 10. */
 export function pickImageKeys(format: InstagramFormat, keys: string[]): string[] {
@@ -42,35 +38,6 @@ async function setState(pub: Publication, set: Partial<typeof publications.$infe
     await tx.update(publications).set(set).where(eq(publications.id, pub.id));
     await notifyEvent(tx, { type: 'publication.updated', reportId: pub.reportId, publicationId: pub.id });
   });
-}
-
-/** Avisa al vecino solo si escribió hace menos de 24 h (ventana de WhatsApp). Un fallo se loguea y nada más. */
-async function notifyNeighbor(reportId: string, permalink: string, deps: PublishInstagramDeps): Promise<void> {
-  try {
-    const now = (deps.now ?? (() => new Date()))();
-    const [row] = await db
-      .select({ contact: contacts })
-      .from(reports)
-      .innerJoin(contacts, eq(contacts.id, reports.contactId))
-      .where(eq(reports.id, reportId));
-    const to = row ? contactRecipient(row.contact) : null;
-    if (!row || !to) return;
-    const [conv] = await db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.contactId, row.contact.id))
-      .orderBy(sql`${conversations.lastInboundAt} desc nulls last`)
-      .limit(1);
-    if (!conv?.lastInboundAt || now.getTime() - conv.lastInboundAt.getTime() >= DAY_MS) return;
-    const text = copy.publishedInstagram(permalink);
-    const wamid = await (deps.wa ?? createWhatsAppClient()).sendText(to, text);
-    await db
-      .insert(messages)
-      .values({ conversationId: conv.id, direction: 'out', externalId: wamid || null, kind: 'text', text, processedAt: now })
-      .onConflictDoNothing();
-  } catch (err) {
-    console.error('[publish-instagram] falló el aviso al vecino', { reportId, error: describeError(err) });
-  }
 }
 
 async function markPublished(pub: Publication, mediaId: string | null, deps: PublishInstagramDeps): Promise<void> {
@@ -92,7 +59,7 @@ async function markPublished(pub: Publication, mediaId: string | null, deps: Pub
     publishedAt: (deps.now ?? (() => new Date()))(),
     error: null,
   });
-  if (permalink) await notifyNeighbor(pub.reportId, permalink, deps);
+  if (permalink) await notifyNeighbor(pub.reportId, copy.publishedInstagram(permalink), deps);
 }
 
 /**
