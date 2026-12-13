@@ -4,32 +4,16 @@ import { copy } from '@/src/bot/copy';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import { plateMatches, reports, type Report } from '@/src/db/schema';
+import { formatWhen } from '@/src/domain/texts';
 import { notifyEvent } from '@/src/events/notify';
 import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { notifyNeighbor, type NotifyNeighborDeps } from '@/src/reports/notify-neighbor';
 import { findMatches } from '@/src/reports/plate-match';
 
-/** `dd/MM HH:mm` en la zona horaria de visualización. */
-function formatWhen(d: Date): string {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat('es-AR', {
-      timeZone: env.TZ_DISPLAY,
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    })
-      .formatToParts(d)
-      .map((x) => [x.type, x.value]),
-  );
-  return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
-}
-
 function notifyOwner(theft: Report, sighting: Report, deps: NotifyNeighborDeps): Promise<boolean> {
   const zone = sighting.addressText ?? 'Mar del Plata';
-  const when = formatWhen(sighting.occurredAt ?? sighting.createdAt);
+  const when = formatWhen(sighting.occurredAt ?? sighting.createdAt, env.TZ_DISPLAY).replace(',', '');
   return notifyNeighbor(theft.id, copy.plateMatchNotice(zone, when), deps, { name: 'vehiculo_visto', params: [zone, when] });
 }
 

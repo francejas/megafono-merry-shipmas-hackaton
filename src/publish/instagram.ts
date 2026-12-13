@@ -1,4 +1,7 @@
 import { env, requireEnv } from '@/src/config/env';
+import { CAPTION_MAX, CAROUSEL_MAX, CAROUSEL_MIN } from '@/src/domain/texts';
+
+export { CAPTION_MAX, CAROUSEL_MAX, CAROUSEL_MIN };
 
 /*
  * Cliente mínimo de Instagram content publishing ("Instagram API with Instagram Login", graph.instagram.com).
@@ -31,9 +34,6 @@ export interface InstagramDeps {
   timeoutMs?: number;
 }
 
-export const CAPTION_MAX = 2200;
-export const CAROUSEL_MIN = 2;
-export const CAROUSEL_MAX = 10;
 const POLL_INTERVAL_MS = 2000;
 const POLL_MAX_MS = 60_000;
 /**

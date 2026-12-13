@@ -29,12 +29,13 @@ const MAX_BACKOFF_MS = 60_000;
  */
 export class ChannelSocket implements ChannelSender {
   status: ChannelStatus = 'disconnected';
-  lastQr?: string;
 
   private sock?: WASocket;
   private attempt = 0;
   private timer?: NodeJS.Timeout;
   private stopped = false;
+  /** Estado y QR son dos escrituras: van en fila para que las de eventos seguidos no se mezclen. */
+  private saving: Promise<void> = Promise.resolve();
 
   async start(): Promise<void> {
     this.stopped = false;
@@ -60,22 +61,26 @@ export class ChannelSocket implements ChannelSender {
     return { id: msg?.key?.id ?? undefined };
   }
 
-  private async publishState(status: ChannelStatus, qr?: string): Promise<void> {
+  private publishState(status: ChannelStatus, qr?: string): Promise<void> {
     this.status = status;
-    this.lastQr = qr;
-    try {
-      await setSetting('channelStatus', status);
-      await setSetting('channelQr', qr ?? null);
-      await notifyEvent(db, { type: 'channel.updated' });
-    } catch (err) {
-      console.error('[channel] no se pudo publicar el estado', describeError(err));
-    }
+    this.saving = this.saving.then(async () => {
+      try {
+        await setSetting('channelStatus', status);
+        await setSetting('channelQr', qr ?? null);
+        await notifyEvent(db, { type: 'channel.updated' });
+      } catch (err) {
+        console.error('[channel] no se pudo publicar el estado', describeError(err));
+      }
+    });
+    return this.saving;
   }
 
   private async connect(): Promise<void> {
     if (this.stopped) return;
     try {
       const { state, saveCreds } = await loadPostgresAuthState();
+      // stop() pudo llegar durante la carga, cuando todavía no había un socket para cerrar.
+      if (this.stopped) return;
       const sock = makeWASocket({ auth: state, logger: pino({ level: 'silent' }), browser: ['Megáfono', 'Chrome', '1.0.0'] });
       this.sock = sock;
       sock.ev.on('creds.update', () => {

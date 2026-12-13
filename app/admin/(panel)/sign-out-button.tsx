@@ -12,9 +12,14 @@ export function SignOutButton() {
 
   async function signOut() {
     setBusy(true);
-    await authClient.signOut();
-    router.replace('/admin/login');
-    router.refresh();
+    try {
+      await authClient.signOut();
+      router.replace('/admin/login');
+      router.refresh();
+    } catch {
+      // Solo si falla: al salir bien, el botón queda en "Saliendo…" hasta que cambia la página.
+      setBusy(false);
+    }
   }
 
   return (
