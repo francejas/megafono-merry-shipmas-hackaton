@@ -293,6 +293,7 @@ export async function resolveLatestActiveReport(
     .for('update');
   if (!latest) return false;
   await tx.update(reports).set(resolvePatch(latest.status, now)).where(eq(reports.id, latest.id));
+  await notifyEvent(tx, { type: 'report.updated', reportId: latest.id });
   return true;
 }
 
