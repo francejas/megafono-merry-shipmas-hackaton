@@ -75,11 +75,14 @@ export async function hasLiveInstagramPublication(
   let blocked = false;
   for (const p of rows) {
     const container = p.status === 'publishing' ? p.containerId : null;
-    const status = container ? statuses.get(container) : 'SIN_CONTENEDOR';
-    const closed =
-      status === 'PUBLISHED'
-        ? await transition(tx, p.id, [p.status], 'published', { publishedAt: now }, stale)
-        : status && (await transition(tx, p.id, [p.status], 'failed', { error: UNCONFIRMED_ERROR }, stale));
+    if (container && !statuses.has(container)) {
+      blocked = true;
+      continue;
+    }
+    const published = container && statuses.get(container) === 'PUBLISHED';
+    const closed = published
+      ? await transition(tx, p.id, [p.status], 'published', { publishedAt: now }, stale)
+      : await transition(tx, p.id, [p.status], 'failed', { error: UNCONFIRMED_ERROR }, stale);
     if (!closed) blocked = true;
   }
   return blocked;
