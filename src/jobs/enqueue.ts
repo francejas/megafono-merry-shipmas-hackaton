@@ -3,8 +3,9 @@ import { enqueueJob } from '@/src/jobs/boss';
 import type { PendingJob } from '@/src/reports/repo';
 
 /**
- * Encola trabajos cuando sus efectos ya están guardados: pg-boss queda fuera de la transacción, así que un fallo
- * se loguea y no se relanza. `data` lleva solo ids, por eso se puede loguear.
+ * Encola trabajos cuando sus efectos ya están guardados: pg-boss queda fuera de la transacción (no se adapta el
+ * cliente de drizzle a su opción `db`), así que un fallo se loguea y no se relanza. `data` lleva solo ids, por
+ * eso se puede loguear.
  */
 export async function enqueueAfterCommit(jobs: PendingJob[]): Promise<void> {
   for (const { queue, data } of jobs) {
