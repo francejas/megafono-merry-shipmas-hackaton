@@ -1,19 +1,20 @@
+/// <reference types="vite/types/importMeta.d.ts" />
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { DELETE, POST } from '@/app/api/admin/push/subscribe/route';
 import { auth } from '@/src/auth/auth';
 import { createAdmin } from '@/src/auth/create-admin';
-import { redirectIfSignedIn, requireAdmin, requirePanelSession, UnauthorizedError } from '@/src/auth/guards';
+import { getAdmin, redirectIfSignedIn, requirePanelSession } from '@/src/auth/guards';
 import { db } from '@/src/db/client';
-import { pushSubscriptions, user } from '@/src/db/schema';
-import { BASE, EMAIL, PASSWORD, adminCookie, authReq, login } from './helpers';
+import { publications, pushSubscriptions, reports, user } from '@/src/db/schema';
+import { BASE, EMAIL, PASSWORD, adminCookie, authReq, insertReport, login } from './helpers';
 
 const sub = (n = 1) => ({ endpoint: `https://push.example.com/send/${n}`, keys: { p256dh: `p256dh-${n}`, auth: `auth-${n}` } });
 
-const subscribeReq = (method: 'POST' | 'DELETE', body: unknown, cookie?: string, origin = BASE) =>
+const subscribeReq = (method: 'POST' | 'DELETE', body: unknown, cookie: string) =>
   new Request(`${BASE}/api/admin/push/subscribe`, {
     method,
-    headers: { 'content-type': 'application/json', origin, ...(cookie ? { cookie } : {}) },
+    headers: { 'content-type': 'application/json', origin: BASE, cookie },
     body: typeof body === 'string' ? body : JSON.stringify(body),
   });
 
@@ -54,14 +55,11 @@ describe('registro y login', () => {
 });
 
 describe('guards', () => {
-  it('requireAdmin sin sesión tira UnauthorizedError', async () => {
-    await expect(requireAdmin(new Headers())).rejects.toBeInstanceOf(UnauthorizedError);
-  });
-
-  it('requireAdmin con sesión devuelve el userId', async () => {
-    const created = await createAdmin(EMAIL, PASSWORD);
-    const { cookie } = await login();
-    await expect(requireAdmin(new Headers({ cookie }))).resolves.toEqual({ userId: created.id });
+  it('getAdmin devuelve el userId, o null sin sesión', async () => {
+    expect(await getAdmin(new Headers())).toBeNull();
+    const cookie = await adminCookie();
+    const [admin] = await db.select().from(user);
+    expect(await getAdmin(new Headers({ cookie }))).toEqual({ userId: admin!.id });
   });
 
   it('el guard del layout sin sesión redirige a /admin/login', async () => {
@@ -79,13 +77,36 @@ describe('guards', () => {
   });
 });
 
-describe('POST/DELETE /api/admin/push/subscribe', () => {
-  it('sin sesión da 401', async () => {
-    expect((await POST(subscribeReq('POST', sub()))).status).toBe(401);
-    expect((await DELETE(subscribeReq('DELETE', { endpoint: sub().endpoint }))).status).toBe(401);
-    expect(await db.select().from(pushSubscriptions)).toHaveLength(0);
-  });
+it('toda ruta del panel rechaza sin sesión (401) y con un Origin ajeno o ausente (403), sin tocar nada', async () => {
+  type Handler = (req: Request, ctx: unknown) => Promise<Response>;
+  // Se buscan por carpeta: una ruta nueva sin `withAdmin` también hace fallar este test.
+  const modules = import.meta.glob<Record<string, Handler>>('../../app/api/admin/**/route.ts', { eager: true });
+  const routes = Object.entries(modules).flatMap(([path, handlers]) =>
+    Object.entries(handlers).map(([method, handler]) => ({ name: `${method} ${path}`, method, handler })),
+  );
+  expect(routes.length).toBeGreaterThan(0);
+  const cookie = await adminCookie();
+  const report = await insertReport();
 
+  for (const { name, method, handler } of routes) {
+    const body = method === 'GET' ? undefined : JSON.stringify(sub());
+    const rejection = async (headers: Record<string, string>) => {
+      const ctx = { params: Promise.resolve({ id: report.id, key: 'x' }) };
+      const res = await handler(new Request(`${BASE}/x`, { method, headers, body }), ctx);
+      return [res.status, await res.json()];
+    };
+    expect(await rejection({ origin: BASE }), name).toEqual([401, { error: 'unauthorized' }]);
+    if (method === 'GET') continue;
+    const forbidden = [403, { error: 'forbidden_origin' }];
+    expect(await rejection({ cookie, origin: 'https://evil.example.com' }), name).toEqual(forbidden);
+    expect(await rejection({ cookie }), name).toEqual(forbidden);
+  }
+  expect(await db.select().from(reports)).toEqual([report]);
+  expect(await db.select().from(publications)).toEqual([]);
+  expect(await db.select().from(pushSubscriptions)).toEqual([]);
+});
+
+describe('POST/DELETE /api/admin/push/subscribe', () => {
   it('con sesión da 201, guarda la fila con el userId y un reenvío actualiza (200)', async () => {
     const cookie = await adminCookie();
     const [admin] = await db.select().from(user);
@@ -95,20 +116,6 @@ describe('POST/DELETE /api/admin/push/subscribe', () => {
     const rows = await db.select().from(pushSubscriptions);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ userId: admin!.id, endpoint: sub().endpoint, keys: { p256dh: 'nueva', auth: 'nueva' } });
-  });
-
-  it('un Origin ajeno o ausente da 403 aunque haya sesión (CSRF)', async () => {
-    const cookie = await adminCookie();
-    expect((await POST(subscribeReq('POST', sub(), cookie, 'https://evil.example.com'))).status).toBe(403);
-    const noOrigin = new Request(`${BASE}/api/admin/push/subscribe`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie },
-      body: JSON.stringify(sub()),
-    });
-    const res = await POST(noOrigin);
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({ error: 'forbidden_origin' });
-    expect(await db.select().from(pushSubscriptions)).toHaveLength(0);
   });
 
   it('un endpoint que no es https da 400 (SSRF)', async () => {

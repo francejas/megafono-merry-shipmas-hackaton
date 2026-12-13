@@ -42,11 +42,11 @@ async function seed(o: { status?: 'visible' | 'approved'; images?: number; lastI
 }
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
-const call = (id: string, body: unknown, cookie?: string, origin: string | null = BASE) =>
+const call = (id: string, body: unknown, cookie: string) =>
   instagramRoute(
     new Request(`${BASE}/x`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}), ...(cookie ? { cookie } : {}) },
+      headers: { 'content-type': 'application/json', origin: BASE, cookie },
       body: JSON.stringify(body),
     }),
     ctx(id),
@@ -145,14 +145,6 @@ describe('POST /api/admin/reports/:id/instagram', () => {
     expect((await call(report.id, { format: 'post', caption: '   ' }, cookie)).status).toBe(400);
     expect((await call(report.id, { format: 'post', caption: 'x'.repeat(2201) }, cookie)).status).toBe(400);
     expect((await call(report.id, { format: 'reel', caption: 'x' }, cookie)).status).toBe(400);
-  });
-
-  it('con Origin ajeno da 403 y sin sesión 401', async () => {
-    const cookie = await adminCookie();
-    const { report } = await seed();
-    expect((await call(report.id, { format: 'post', caption: 'x' }, cookie, 'https://evil.example.com')).status).toBe(403);
-    expect((await call(report.id, { format: 'post', caption: 'x' })).status).toBe(401);
-    expect(await pubsOf(report.id)).toHaveLength(0);
   });
 
   it('sin IG_USER_ID o IG_ACCESS_TOKEN da 503', async () => {

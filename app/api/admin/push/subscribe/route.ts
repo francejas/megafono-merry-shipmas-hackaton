@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { withAdmin } from '@/src/auth/guards';
 import { db } from '@/src/db/client';
 import { pushSubscriptions } from '@/src/db/schema';
+import { parseBody } from '@/src/http';
 
 // Solo https: evita que el servidor termine mandando pushes a hosts internos (SSRF).
 const httpsUrl = z.url({ protocol: /^https$/ });
@@ -13,21 +14,9 @@ const subscribeSchema = z.object({
 });
 const unsubscribeSchema = z.object({ endpoint: httpsUrl });
 
-const invalid = () => Response.json({ error: 'invalid_body' }, { status: 400 });
-
-async function readJson(req: Request): Promise<unknown> {
-  try {
-    return await req.json();
-  } catch {
-    return undefined;
-  }
-}
-
 /** Guarda (o actualiza, por endpoint) la suscripción push del admin logueado. */
 export const POST = withAdmin(async (req, { userId }) => {
-  const parsed = subscribeSchema.safeParse(await readJson(req));
-  if (!parsed.success) return invalid();
-  const { endpoint, keys } = parsed.data;
+  const { endpoint, keys } = await parseBody(req, subscribeSchema);
   const [existing] = await db
     .select({ id: pushSubscriptions.id, userId: pushSubscriptions.userId })
     .from(pushSubscriptions)
@@ -42,10 +31,9 @@ export const POST = withAdmin(async (req, { userId }) => {
 
 /** Desuscribe por endpoint. Solo borra las suscripciones del propio admin. */
 export const DELETE = withAdmin(async (req, { userId }) => {
-  const parsed = unsubscribeSchema.safeParse(await readJson(req));
-  if (!parsed.success) return invalid();
+  const { endpoint } = await parseBody(req, unsubscribeSchema);
   await db
     .delete(pushSubscriptions)
-    .where(and(eq(pushSubscriptions.endpoint, parsed.data.endpoint), eq(pushSubscriptions.userId, userId)));
+    .where(and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.userId, userId)));
   return Response.json({ ok: true });
 });

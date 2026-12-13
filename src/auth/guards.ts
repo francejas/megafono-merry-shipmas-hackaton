@@ -2,19 +2,12 @@ import { redirect } from 'next/navigation';
 import { headers as nextHeaders } from 'next/headers';
 import { auth } from '@/src/auth/auth';
 import { env } from '@/src/config/env';
+import { HttpError } from '@/src/http';
 
-export class UnauthorizedError extends Error {
-  constructor() {
-    super('unauthorized');
-    this.name = 'UnauthorizedError';
-  }
-}
-
-/** Exige sesión de admin. Es la barrera real de los route handlers. */
-export async function requireAdmin(headers: Headers): Promise<{ userId: string }> {
+/** El admin de la sesión, o null si no hay. */
+export async function getAdmin(headers: Headers): Promise<{ userId: string } | null> {
   const session = await auth.api.getSession({ headers });
-  if (!session) throw new UnauthorizedError();
-  return { userId: session.user.id };
+  return session && { userId: session.user.id };
 }
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -27,38 +20,32 @@ function hasAllowedOrigin(req: Request): boolean {
 
 /**
  * Envuelve un route handler: Origin ajeno o ausente en métodos de escritura da `403 { error: 'forbidden_origin' }`
- * y la falta de sesión da `401 { error: 'unauthorized' }`.
+ * y la falta de sesión da `401 { error: 'unauthorized' }`. Un `HttpError` del handler sale como su respuesta.
  */
 export function withAdmin<Args extends unknown[]>(
   handler: (req: Request, admin: { userId: string }, ...rest: Args) => Promise<Response>,
 ) {
   return async (req: Request, ...rest: Args): Promise<Response> => {
     if (!hasAllowedOrigin(req)) return Response.json({ error: 'forbidden_origin' }, { status: 403 });
-    let admin: { userId: string };
+    const admin = await getAdmin(req.headers);
+    if (!admin) return Response.json({ error: 'unauthorized' }, { status: 401 });
     try {
-      admin = await requireAdmin(req.headers);
+      return await handler(req, admin, ...rest);
     } catch (e) {
-      if (e instanceof UnauthorizedError) return Response.json({ error: 'unauthorized' }, { status: 401 });
+      if (e instanceof HttpError) return Response.json(e.body, { status: e.status });
       throw e;
     }
-    return handler(req, admin, ...rest);
   };
 }
 
 /** Guard del layout del panel: sin sesión redirige al login. */
 export async function requirePanelSession(headers: Headers): Promise<{ userId: string }> {
-  try {
-    return await requireAdmin(headers);
-  } catch (e) {
-    if (e instanceof UnauthorizedError) redirect('/admin/login');
-    throw e;
-  }
+  return (await getAdmin(headers)) ?? redirect('/admin/login');
 }
 
 /** Guard de la pantalla de login: con sesión vigente redirige al panel. */
 export async function redirectIfSignedIn(headers: Headers): Promise<void> {
-  const session = await auth.api.getSession({ headers });
-  if (session) redirect('/admin');
+  if (await getAdmin(headers)) redirect('/admin');
 }
 
 /**

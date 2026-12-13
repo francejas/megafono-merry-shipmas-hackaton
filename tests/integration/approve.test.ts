@@ -20,7 +20,7 @@ vi.mock('@/src/jobs/boss', async (orig) => ({
   enqueueJob: vi.fn(async () => {}),
 }));
 import { QUEUES, enqueueJob } from '@/src/jobs/boss';
-import { approveReport, CHANNEL_UNCONFIRMED_ERROR, ReportNotApprovableError } from '@/src/reports/approve';
+import { approveReport, CHANNEL_UNCONFIRMED_ERROR } from '@/src/reports/approve';
 import { BASE, adminCookie, insertReport } from './helpers';
 
 let dir: string;
@@ -36,15 +36,11 @@ afterAll(async () => {
 beforeEach(() => vi.mocked(enqueueJob).mockClear());
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
-const post = (path: string, cookie?: string, origin: string | null = BASE) =>
-  new Request(`${BASE}${path}`, {
-    method: 'POST',
-    headers: { ...(origin ? { origin } : {}), ...(cookie ? { cookie } : {}) },
-  });
-const patch = (id: string, body: unknown, cookie?: string) =>
+const post = (path: string, cookie: string) => new Request(`${BASE}${path}`, { method: 'POST', headers: { origin: BASE, cookie } });
+const patch = (id: string, body: unknown, cookie: string) =>
   new Request(`${BASE}/api/admin/reports/${id}`, {
     method: 'PATCH',
-    headers: { 'content-type': 'application/json', origin: BASE, ...(cookie ? { cookie } : {}) },
+    headers: { 'content-type': 'application/json', origin: BASE, cookie },
     body: JSON.stringify(body),
   });
 const statusOf = async (id: string) => (await db.select().from(reports).where(eq(reports.id, id)))[0]!;
@@ -102,7 +98,7 @@ describe('approveReport', () => {
   it('hidden y merged no se pueden aprobar', async () => {
     for (const status of ['hidden', 'merged'] as ReportStatus[]) {
       const r = await insertReport({ status });
-      await expect(approveReport(r.id, 'a')).rejects.toBeInstanceOf(ReportNotApprovableError);
+      await expect(approveReport(r.id, 'a')).rejects.toMatchObject({ status: 409, body: { error: 'not_approvable', status } });
       expect((await statusOf(r.id)).status).toBe(status);
     }
   });
@@ -143,21 +139,6 @@ describe('approveReport', () => {
 });
 
 describe('POST /api/admin/reports/:id/approve', () => {
-  it('sin sesión da 401 y no aprueba', async () => {
-    const r = await insertReport();
-    const res = await approveRoute(post(`/x`), ctx(r.id));
-    expect(res.status).toBe(401);
-    expect((await statusOf(r.id)).status).toBe('visible');
-  });
-
-  it('con Origin ajeno da 403', async () => {
-    const cookie = await adminCookie();
-    const r = await insertReport();
-    const res = await approveRoute(post(`/x`, cookie, 'https://evil.example.com'), ctx(r.id));
-    expect(res.status).toBe(403);
-    expect((await statusOf(r.id)).status).toBe('visible');
-  });
-
   it('con sesión da 200 con el estado y la publicación', async () => {
     const cookie = await adminCookie();
     const r = await insertReport();
@@ -169,7 +150,9 @@ describe('POST /api/admin/reports/:id/approve', () => {
   it('hidden da 409, inexistente 404 y un id no uuid 404', async () => {
     const cookie = await adminCookie();
     const r = await insertReport({ status: 'hidden' });
-    expect((await approveRoute(post(`/x`, cookie), ctx(r.id))).status).toBe(409);
+    const hidden = await approveRoute(post(`/x`, cookie), ctx(r.id));
+    expect(hidden.status).toBe(409);
+    expect(await hidden.json()).toEqual({ error: 'not_approvable', status: 'hidden' });
     expect((await approveRoute(post(`/x`, cookie), ctx('00000000-0000-4000-8000-000000000000'))).status).toBe(404);
     expect((await approveRoute(post(`/x`, cookie), ctx('no-es-uuid'))).status).toBe(404);
   });
@@ -183,11 +166,6 @@ describe('PATCH /api/admin/reports/:id', () => {
       .returning();
     return m!;
   }
-
-  it('sin sesión da 401', async () => {
-    const r = await insertReport();
-    expect((await patchRoute(patch(r.id, { summary: 'x' }), ctx(r.id))).status).toBe(401);
-  });
 
   it('edita resumen y original tal cual, con trim del resumen', async () => {
     const cookie = await adminCookie();
@@ -222,6 +200,7 @@ describe('PATCH /api/admin/reports/:id', () => {
     const foreign = await seedMedia(other.id);
     const res = await patchRoute(patch(r.id, { summary: 'cambio', excludeMediaIds: [foreign.id] }, cookie), ctx(r.id));
     expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_media' });
     expect((await statusOf(r.id)).summary).toBe('original');
     expect((await db.select().from(reportMedia).where(eq(reportMedia.id, foreign.id)))[0]!.excluded).toBe(false);
   });
@@ -229,7 +208,9 @@ describe('PATCH /api/admin/reports/:id', () => {
   it('un reporte inexistente da 404', async () => {
     const cookie = await adminCookie();
     const id = '00000000-0000-4000-8000-000000000000';
-    expect((await patchRoute(patch(id, { summary: 'x' }, cookie), ctx(id))).status).toBe(404);
+    const res = await patchRoute(patch(id, { summary: 'x' }, cookie), ctx(id));
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found' });
   });
 });
 
@@ -254,7 +235,9 @@ describe('POST /api/admin/reports/:id/channel/retry', () => {
     await db.insert(publications).values({ reportId: r.id, target: 'channel', format: 'text', status: 'queued' });
     expect((await retryRoute(post('/x', cookie), ctx(r.id))).status).toBe(409);
     const none = await insertReport();
-    expect((await retryRoute(post('/x', cookie), ctx(none.id))).status).toBe(409);
+    const res = await retryRoute(post('/x', cookie), ctx(none.id));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'not_retryable' });
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
@@ -315,23 +298,14 @@ describe('POST /api/admin/reports/:id/channel/retry', () => {
     expect((await retryRoute(post('/x', cookie), ctx(r.id))).status).toBe(409);
     expect(enqueueJob).not.toHaveBeenCalled();
   });
-
-  it('sin sesión da 401', async () => {
-    const r = await insertReport();
-    expect((await retryRoute(post('/x'), ctx(r.id))).status).toBe(401);
-  });
 });
 
 describe('GET /api/admin/media/:key', () => {
-  const call = (key: string, cookie?: string) =>
+  const call = (key: string, cookie: string) =>
     getAdminMedia(
-      new Request(`${BASE}/api/admin/media/${key}`, { headers: cookie ? { cookie } : {} }),
+      new Request(`${BASE}/api/admin/media/${key}`, { headers: { cookie } }),
       { params: Promise.resolve({ key }) },
     );
-
-  it('sin sesión da 401', async () => {
-    expect((await call(newMediaKey('image/jpeg'))).status).toBe(401);
-  });
 
   it('con sesión sirve el original de un reporte sin aprobar, con cabeceras privadas', async () => {
     const cookie = await adminCookie();
@@ -369,8 +343,7 @@ describe('eventos', () => {
     unsubscribe();
   });
 
-  it('GET /api/admin/events: sin sesión 401; con sesión emite eventos y al abortar baja el suscriptor', async () => {
-    expect((await eventsRoute(new Request(`${BASE}/api/admin/events`))).status).toBe(401);
+  it('GET /api/admin/events emite eventos y al abortar baja el suscriptor', async () => {
     const cookie = await adminCookie();
     const ac = new AbortController();
     const res = await eventsRoute(new Request(`${BASE}/api/admin/events`, { headers: { cookie }, signal: ac.signal }));

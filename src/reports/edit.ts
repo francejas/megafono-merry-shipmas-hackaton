@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { db } from '@/src/db/client';
 import { reportMedia, reports, type Report } from '@/src/db/schema';
 import { notifyEvent } from '@/src/events/notify';
-import { ReportNotFoundError } from '@/src/reports/approve';
+import { HttpError, notFound } from '@/src/http';
 
 /** Cuerpo del PATCH del admin. Estricto: campos desconocidos y body vacío son inválidos. */
 export const updateReportSchema = z
@@ -18,18 +18,11 @@ export const updateReportSchema = z
 
 export type UpdateReportInput = z.infer<typeof updateReportSchema>;
 
-export class MediaNotInReportError extends Error {
-  constructor() {
-    super('media_not_in_report');
-    this.name = 'MediaNotInReportError';
-  }
-}
-
 /** Aplica la edición del admin tal cual (sin stripName: es su decisión). Todo o nada. */
 export async function updateReport(reportId: string, input: UpdateReportInput): Promise<Report> {
   return db.transaction(async (tx) => {
     const [report] = await tx.select().from(reports).where(eq(reports.id, reportId)).for('update');
-    if (!report) throw new ReportNotFoundError();
+    if (!report) throw notFound();
 
     const exclude = [...new Set(input.excludeMediaIds ?? [])];
     const include = [...new Set(input.includeMediaIds ?? [])];
@@ -39,7 +32,7 @@ export async function updateReport(reportId: string, input: UpdateReportInput): 
         .select({ id: reportMedia.id })
         .from(reportMedia)
         .where(and(eq(reportMedia.reportId, reportId), inArray(reportMedia.id, wanted)));
-      if (owned.length !== wanted.length) throw new MediaNotInReportError();
+      if (owned.length !== wanted.length) throw new HttpError(400, { error: 'invalid_media' });
     }
     if (exclude.length) await tx.update(reportMedia).set({ excluded: true }).where(inArray(reportMedia.id, exclude));
     // Si un id viene en ambas listas, gana "incluir".

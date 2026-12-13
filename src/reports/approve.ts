@@ -4,31 +4,13 @@ import { publications, reports, type Publication, type PublicationStatus, type R
 import { goesToChannel } from '@/src/domain/categories';
 import { statusOnApprove } from '@/src/domain/report-status';
 import { notifyEvent } from '@/src/events/notify';
+import { HttpError, notFound } from '@/src/http';
 import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { transition } from '@/src/publish/publications';
 import type { PendingJob, Tx } from '@/src/reports/repo';
 
-export class ReportNotFoundError extends Error {
-  constructor() {
-    super('report_not_found');
-    this.name = 'ReportNotFoundError';
-  }
-}
-
-export class ReportNotApprovableError extends Error {
-  constructor(public readonly status: ReportStatus) {
-    super(`report_not_approvable:${status}`);
-    this.name = 'ReportNotApprovableError';
-  }
-}
-
-export class ChannelNotRetryableError extends Error {
-  constructor() {
-    super('channel_not_retryable');
-    this.name = 'ChannelNotRetryableError';
-  }
-}
+const notRetryable = () => new HttpError(409, { error: 'not_retryable' });
 
 export interface ApproveResult {
   status: ReportStatus;
@@ -66,8 +48,9 @@ async function lastChannelPublication(tx: Tx, reportId: string): Promise<Publica
 
 /**
  * Aprueba un reporte (todo en una transacción con el reporte bloqueado):
- * el estado nuevo lo decide `statusOnApprove` y siempre deja `mediaApproved`. Un `resolved` nunca crea publicación del Canal (R21). Si la categoría va al Canal y el reporte
- * todavía no tiene una publicación ahí (tampoco fallida), la crea en `queued`.
+ * el estado nuevo lo decide `statusOnApprove` y siempre deja `mediaApproved`. Un `resolved` nunca crea
+ * publicación del Canal (R21). Si la categoría va al Canal y el reporte todavía no tiene una publicación ahí
+ * (tampoco fallida), la crea en `queued`.
  */
 export async function approveReport(reportId: string, userId: string): Promise<ApproveResult> {
   const { result, jobs } = await db.transaction((tx) => approveInTx(tx, reportId, userId));
@@ -85,9 +68,9 @@ export async function approveInTx(
   userId: string,
 ): Promise<{ result: ApproveResult; jobs: PendingJob[] }> {
   const [report] = await tx.select().from(reports).where(eq(reports.id, reportId)).for('update');
-  if (!report) throw new ReportNotFoundError();
+  if (!report) throw notFound();
   const status = statusOnApprove(report);
-  if (!status) throw new ReportNotApprovableError(report.status);
+  if (!status) throw new HttpError(409, { error: 'not_approvable', status: report.status });
 
   const firstApproval = !report.approvedAt;
   await tx
@@ -138,17 +121,17 @@ export type RetryChannelResult =
 export async function retryChannelPublication(reportId: string): Promise<RetryChannelResult> {
   const result = await db.transaction(async (tx): Promise<RetryChannelResult> => {
     const [report] = await tx.select({ id: reports.id }).from(reports).where(eq(reports.id, reportId)).for('update');
-    if (!report) throw new ReportNotFoundError();
+    if (!report) throw notFound();
     const last = await lastChannelPublication(tx, reportId);
-    if (!last || !canRetryChannel(last)) throw new ChannelNotRetryableError();
+    if (!last || !canRetryChannel(last)) throw notRetryable();
     if (last.status === 'publishing') {
       // El worker se cayó a mitad de un envío: no se sabe si salió. Se deja constancia y no se reencola.
       const marked = await transition(tx, last.id, ['publishing'], 'failed', { error: CHANNEL_UNCONFIRMED_ERROR });
-      if (!marked) throw new ChannelNotRetryableError();
+      if (!marked) throw notRetryable();
       return { publicationId: last.id, outcome: 'unconfirmed', message: CHANNEL_UNCONFIRMED_ERROR };
     }
     // `failed`, o `queued` vieja: queda `queued` (con updatedAt nuevo) y se encola.
-    if (!(await transition(tx, last.id, [last.status], 'queued'))) throw new ChannelNotRetryableError();
+    if (!(await transition(tx, last.id, [last.status], 'queued'))) throw notRetryable();
     return { publicationId: last.id, outcome: 'queued' };
   });
   if (result.outcome === 'queued') {
