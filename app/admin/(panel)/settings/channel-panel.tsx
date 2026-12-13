@@ -43,14 +43,13 @@ function Toggle({
   );
 }
 
-/** Estado del Canal: consulta cada 3 s mientras no esté conectado. El QR llega ya renderizado por el servidor. */
+/** Estado del Canal: consulta cada 3 s mientras no esté conectado y cada 30 s después, por si se cae. El QR llega ya renderizado por el servidor. */
 export function ChannelPanel({ initial }: { initial: ChannelState }) {
   const [state, setState] = useState(initial);
   const { busy, error, run } = useAction();
   const connected = state.status === 'connected';
 
   useEffect(() => {
-    if (connected) return;
     const id = setInterval(async () => {
       try {
         const res = await fetch('/api/admin/channel/status', { cache: 'no-store' });
@@ -58,7 +57,7 @@ export function ChannelPanel({ initial }: { initial: ChannelState }) {
       } catch {
         // se reintenta en el próximo ciclo
       }
-    }, 3000);
+    }, connected ? 30_000 : 3_000);
     return () => clearInterval(id);
   }, [connected]);
 
