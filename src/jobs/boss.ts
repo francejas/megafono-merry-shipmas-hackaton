@@ -4,8 +4,6 @@ import { describeError } from '@/src/errors';
 
 export const QUEUES = {
   processConversation: 'process-conversation',
-  downloadMedia: 'download-media',
-  geocode: 'geocode',
   plateMatch: 'plate-match',
   deriveMedia: 'derive-media',
   publishInstagram: 'publish-instagram',
