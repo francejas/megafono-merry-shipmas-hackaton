@@ -1,4 +1,7 @@
+import { eq } from 'drizzle-orm';
 import { env } from '@/src/config/env';
+import { db } from '@/src/db/client';
+import { geocodeCache } from '@/src/db/schema';
 import { MDP_BOUNDS, isInMdp } from '@/src/domain/geo';
 
 /*
@@ -216,19 +219,12 @@ async function nominatimLookup(
   return null;
 }
 
-// Import dinámico: los tests unitarios con caché inyectada no necesitan DB.
 export const defaultGeocodeCache: GeocodeCache = {
   async get(key) {
-    const [{ db }, { geocodeCache }, { eq }] = await Promise.all([
-      import('@/src/db/client'),
-      import('@/src/db/schema'),
-      import('drizzle-orm'),
-    ]);
     const [row] = await db.select().from(geocodeCache).where(eq(geocodeCache.query, key)).limit(1);
     return row ? (row.result as GeocodeResult) : null;
   },
   async set(key, r) {
-    const [{ db }, { geocodeCache }] = await Promise.all([import('@/src/db/client'), import('@/src/db/schema')]);
     await db
       .insert(geocodeCache)
       .values({ query: key, result: r })
