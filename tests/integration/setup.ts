@@ -5,16 +5,21 @@ import { afterAll, beforeAll, beforeEach } from 'vitest';
 import { env } from '@/src/config/env';
 import { db, pool } from '@/src/db/client';
 
+// beforeEach vacía todas las tablas: nunca correr contra una base que no sea de test.
+const dbName = decodeURIComponent(new URL(env.DATABASE_URL).pathname.slice(1));
+if (!dbName.endsWith('_test')) {
+  throw new Error(`TEST_DATABASE_URL debe apuntar a una base terminada en _test (es "${dbName}")`);
+}
+
 // Crea la base de test si falta (docker/init-db.sql solo corre con un volumen vacío).
-async function ensureDatabase(url: string) {
-  const name = decodeURIComponent(new URL(url).pathname.slice(1));
-  const admin = new URL(url);
+async function ensureDatabase() {
+  const admin = new URL(env.DATABASE_URL);
   admin.pathname = '/postgres';
   const client = new pg.Client({ connectionString: admin.toString() });
   await client.connect();
   try {
-    const { rowCount } = await client.query('select 1 from pg_database where datname = $1', [name]);
-    if (!rowCount) await client.query(`create database "${name.replaceAll('"', '""')}"`);
+    const { rowCount } = await client.query('select 1 from pg_database where datname = $1', [dbName]);
+    if (!rowCount) await client.query(`create database "${dbName.replaceAll('"', '""')}"`);
   } finally {
     await client.end();
   }
@@ -22,7 +27,7 @@ async function ensureDatabase(url: string) {
 
 // DATABASE_URL apunta a la base de test (ver vitest.int.config.ts).
 beforeAll(async () => {
-  await ensureDatabase(env.DATABASE_URL);
+  await ensureDatabase();
   if (existsSync('drizzle')) await migrate(db, { migrationsFolder: 'drizzle' });
 });
 
