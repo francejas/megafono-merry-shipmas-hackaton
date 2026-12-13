@@ -1,46 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { GET } from '@/app/api/public/reports/route';
 import { db } from '@/src/db/client';
-import { contacts, reportMedia, reports, type OriginalConsent, type ReportStatus } from '@/src/db/schema';
+import { reportMedia, type reports } from '@/src/db/schema';
 import { getPublicReport } from '@/src/reports/public';
+import { insertContact, insertReport } from './helpers';
 
 const PHONE = '+5492230000091';
 
-async function seed(
-  o: Partial<{
-    category: string;
-    status: ReportStatus;
-    lat: number | null;
-    originalConsent: OriginalConsent | null;
-    contactPublicConsent: boolean;
-    mediaApproved: boolean;
-    approvedAt: Date | null;
-    createdAt: Date;
-  }> = {},
-) {
-  const [c] = await db
-    .insert(contacts)
-    .values({ channel: 'whatsapp', externalId: `ext-${Math.random()}`, phone: PHONE, displayName: 'Marta Secreta' })
-    .returning();
-  const [r] = await db
-    .insert(reports)
-    .values({
-      contactId: c!.id,
-      category: o.category ?? 'robo',
-      status: o.status ?? 'visible',
-      lat: o.lat === undefined ? -38.0 : o.lat,
-      lng: o.lat === null ? null : -57.55,
-      summary: 'Resumen público',
-      originalText: 'Texto original del vecino',
-      originalConsent: o.originalConsent === undefined ? 'without_name' : o.originalConsent,
-      contactPublicConsent: o.contactPublicConsent ?? false,
-      mediaApproved: o.mediaApproved ?? false,
-      // Un approved pasó por "Aprobar": tiene approvedAt salvo que el test diga otra cosa.
-      approvedAt: o.approvedAt !== undefined ? o.approvedAt : o.status === 'approved' ? new Date() : null,
-      ...(o.createdAt ? { createdAt: o.createdAt } : {}),
-    })
-    .returning();
-  return r!;
+async function seed(o: Partial<typeof reports.$inferInsert> = {}) {
+  const contact = await insertContact({ externalId: `ext-${Math.random()}`, phone: PHONE, displayName: 'Marta Secreta' });
+  return insertReport({
+    contactId: contact.id,
+    subtype: null,
+    lat: -38.0,
+    lng: -57.55,
+    summary: 'Resumen público',
+    originalText: 'Texto original del vecino',
+    originalConsent: 'without_name',
+    // Un approved pasó por "Aprobar": tiene approvedAt salvo que el test diga otra cosa.
+    approvedAt: o.status === 'approved' ? new Date() : null,
+    ...o,
+  });
 }
 
 async function addMedia(reportId: string, derivedKey: string | null, excluded = false, createdAt?: Date) {
@@ -91,7 +71,7 @@ describe('GET /api/public/reports', () => {
   });
 
   it('no lista reportes sin coordenadas', async () => {
-    await seed({ lat: null });
+    await seed({ lat: null, lng: null });
     expect((await list()).body.reports).toEqual([]);
   });
 
@@ -179,7 +159,7 @@ describe('media en la API pública', () => {
 
 describe('getPublicReport', () => {
   it('devuelve visible aunque no tenga coordenadas; null para held, merged o inexistente', async () => {
-    const noCoords = await seed({ lat: null });
+    const noCoords = await seed({ lat: null, lng: null });
     expect((await getPublicReport(noCoords.id))!.lat).toBeNull();
     const held = await seed({ status: 'held' });
     const merged = await seed({ status: 'merged' });

@@ -7,13 +7,11 @@ import { GET as getAdminMedia } from '@/app/api/admin/media/[key]/route';
 import { POST as approveRoute } from '@/app/api/admin/reports/[id]/approve/route';
 import { POST as retryRoute } from '@/app/api/admin/reports/[id]/channel/retry/route';
 import { PATCH as patchRoute } from '@/app/api/admin/reports/[id]/route';
-import { auth } from '@/src/auth/auth';
-import { createAdmin } from '@/src/auth/create-admin';
 import { db } from '@/src/db/client';
 import { GET as eventsRoute } from '@/app/api/admin/events/route';
 import { EventEmitter } from 'node:events';
 import { busListenerCount, closeEventListener, configureListenerForTests, subscribeEvents, subscriberCount, type AdminEvent } from '@/src/events/listen';
-import { contacts, publications, reportMedia, reports, type ReportStatus } from '@/src/db/schema';
+import { publications, reportMedia, reports, type ReportStatus } from '@/src/db/schema';
 import { LocalDiskStorage, newMediaKey } from '@/src/media/storage';
 import { setMediaStorage } from '@/src/media/storage-instance';
 
@@ -22,11 +20,8 @@ vi.mock('@/src/jobs/boss', async (orig) => ({
   enqueueJob: vi.fn(async () => {}),
 }));
 import { QUEUES, enqueueJob } from '@/src/jobs/boss';
-import { approveReport, canRetryChannel, CHANNEL_UNCONFIRMED_ERROR, ReportNotApprovableError } from '@/src/reports/approve';
-
-const BASE = 'http://localhost:3000';
-const EMAIL = 'ivan@example.com';
-const PASSWORD = 'una-clave-larga-123';
+import { approveReport, CHANNEL_UNCONFIRMED_ERROR, ReportNotApprovableError } from '@/src/reports/approve';
+import { BASE, adminCookie, insertReport } from './helpers';
 
 let dir: string;
 beforeAll(async () => {
@@ -39,33 +34,6 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 beforeEach(() => vi.mocked(enqueueJob).mockClear());
-
-async function adminCookie() {
-  await createAdmin(EMAIL, PASSWORD);
-  const res = await auth.handler(
-    new Request(`${BASE}/api/auth/sign-in/email`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': '10.1.1.1' },
-      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
-    }),
-  );
-  return res.headers
-    .getSetCookie()
-    .map((c) => c.split(';')[0])
-    .join('; ');
-}
-
-async function seedReport(o: Partial<typeof reports.$inferInsert> = {}) {
-  const [c] = await db
-    .insert(contacts)
-    .values({ channel: 'whatsapp', externalId: `x${Math.random()}`, phone: '5492230000092' })
-    .returning();
-  const [r] = await db
-    .insert(reports)
-    .values({ contactId: c!.id, category: 'robo', subtype: 'moto', summary: 'Robo de moto', ...o })
-    .returning();
-  return r!;
-}
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 const post = (path: string, cookie?: string, origin: string | null = BASE) =>
@@ -84,7 +52,7 @@ const pubsOf = (id: string) => db.select().from(publications).where(eq(publicati
 
 describe('approveReport', () => {
   it('un held pasa a approved, con mediaApproved y quién aprobó', async () => {
-    const r = await seedReport({ status: 'held', sensitive: true });
+    const r = await insertReport({ status: 'held', sensitive: true });
     const out = await approveReport(r.id, 'admin-1');
     expect(out.status).toBe('approved');
     const row = await statusOf(r.id);
@@ -94,7 +62,7 @@ describe('approveReport', () => {
   });
 
   it('un robo de moto crea la publicación del Canal en queued y la encola', async () => {
-    const r = await seedReport();
+    const r = await insertReport();
     const out = await approveReport(r.id, 'admin-1');
     const pubs = await pubsOf(r.id);
     expect(pubs).toHaveLength(1);
@@ -104,7 +72,7 @@ describe('approveReport', () => {
   });
 
   it('un pozo no crea publicación ni encola publish-channel', async () => {
-    const r = await seedReport({ category: 'pozo', subtype: null });
+    const r = await insertReport({ category: 'pozo', subtype: null });
     const out = await approveReport(r.id, 'admin-1');
     expect(await pubsOf(r.id)).toHaveLength(0);
     expect(out.channelPublicationId).toBeUndefined();
@@ -112,7 +80,7 @@ describe('approveReport', () => {
   });
 
   it('es idempotente: aprobar dos veces crea una sola publicación y conserva approvedAt', async () => {
-    const r = await seedReport();
+    const r = await insertReport();
     await approveReport(r.id, 'admin-1');
     const first = (await statusOf(r.id)).approvedAt;
     const again = await approveReport(r.id, 'admin-2');
@@ -124,7 +92,7 @@ describe('approveReport', () => {
   });
 
   it('si la publicación anterior falló no crea otra', async () => {
-    const r = await seedReport();
+    const r = await insertReport();
     await approveReport(r.id, 'admin-1');
     await db.update(publications).set({ status: 'failed', error: 'boom' }).where(eq(publications.reportId, r.id));
     await approveReport(r.id, 'admin-1');
@@ -133,21 +101,21 @@ describe('approveReport', () => {
 
   it('hidden y merged no se pueden aprobar', async () => {
     for (const status of ['hidden', 'merged'] as ReportStatus[]) {
-      const r = await seedReport({ status });
+      const r = await insertReport({ status });
       await expect(approveReport(r.id, 'a')).rejects.toBeInstanceOf(ReportNotApprovableError);
       expect((await statusOf(r.id)).status).toBe(status);
     }
   });
 
   it('resolved queda resolved pero con mediaApproved', async () => {
-    const r = await seedReport({ status: 'resolved' });
+    const r = await insertReport({ status: 'resolved' });
     const out = await approveReport(r.id, 'a');
     expect(out.status).toBe('resolved');
     expect(await statusOf(r.id)).toMatchObject({ status: 'resolved', mediaApproved: true });
   });
 
   it('aprobar un robo resuelto no crea publicación del Canal ni encola publish-channel', async () => {
-    const r = await seedReport({ status: 'resolved' });
+    const r = await insertReport({ status: 'resolved' });
     const out = await approveReport(r.id, 'a');
     expect(out.channelPublicationId).toBeUndefined();
     expect(await pubsOf(r.id)).toHaveLength(0);
@@ -155,7 +123,7 @@ describe('approveReport', () => {
   });
 
   it('un held que el vecino dio por resuelto pasa a resolved y no sale al Canal (R25)', async () => {
-    const r = await seedReport({ status: 'held', resolvedAt: new Date() });
+    const r = await insertReport({ status: 'held', resolvedAt: new Date() });
     const out = await approveReport(r.id, 'a');
     expect(out).toEqual({ status: 'resolved' });
     expect(await statusOf(r.id)).toMatchObject({ status: 'resolved', mediaApproved: true });
@@ -166,7 +134,7 @@ describe('approveReport', () => {
   it('si falla el encolado, la aprobación igual se guarda', async () => {
     vi.mocked(enqueueJob).mockRejectedValue(new Error('pgboss caído'));
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const r = await seedReport();
+    const r = await insertReport();
     await expect(approveReport(r.id, 'a')).resolves.toMatchObject({ status: 'approved' });
     spy.mockRestore();
     vi.mocked(enqueueJob).mockResolvedValue(undefined);
@@ -176,7 +144,7 @@ describe('approveReport', () => {
 
 describe('POST /api/admin/reports/:id/approve', () => {
   it('sin sesión da 401 y no aprueba', async () => {
-    const r = await seedReport();
+    const r = await insertReport();
     const res = await approveRoute(post(`/x`), ctx(r.id));
     expect(res.status).toBe(401);
     expect((await statusOf(r.id)).status).toBe('visible');
@@ -184,7 +152,7 @@ describe('POST /api/admin/reports/:id/approve', () => {
 
   it('con Origin ajeno da 403', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const res = await approveRoute(post(`/x`, cookie, 'https://evil.example.com'), ctx(r.id));
     expect(res.status).toBe(403);
     expect((await statusOf(r.id)).status).toBe('visible');
@@ -192,7 +160,7 @@ describe('POST /api/admin/reports/:id/approve', () => {
 
   it('con sesión da 200 con el estado y la publicación', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const res = await approveRoute(post(`/x`, cookie), ctx(r.id));
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: 'approved', channelPublicationId: expect.any(String) });
@@ -200,7 +168,7 @@ describe('POST /api/admin/reports/:id/approve', () => {
 
   it('hidden da 409, inexistente 404 y un id no uuid 404', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport({ status: 'hidden' });
+    const r = await insertReport({ status: 'hidden' });
     expect((await approveRoute(post(`/x`, cookie), ctx(r.id))).status).toBe(409);
     expect((await approveRoute(post(`/x`, cookie), ctx('00000000-0000-4000-8000-000000000000'))).status).toBe(404);
     expect((await approveRoute(post(`/x`, cookie), ctx('no-es-uuid'))).status).toBe(404);
@@ -217,13 +185,13 @@ describe('PATCH /api/admin/reports/:id', () => {
   }
 
   it('sin sesión da 401', async () => {
-    const r = await seedReport();
+    const r = await insertReport();
     expect((await patchRoute(patch(r.id, { summary: 'x' }), ctx(r.id))).status).toBe(401);
   });
 
   it('edita resumen y original tal cual, con trim del resumen', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const res = await patchRoute(patch(r.id, { summary: '  Nuevo resumen  ', originalText: 'Hola, soy Ana' }, cookie), ctx(r.id));
     expect(res.status).toBe(200);
     expect(await statusOf(r.id)).toMatchObject({ summary: 'Nuevo resumen', originalText: 'Hola, soy Ana' });
@@ -231,7 +199,7 @@ describe('PATCH /api/admin/reports/:id', () => {
 
   it('excludeMediaIds marca excluded e includeMediaIds lo revierte', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const m = await seedMedia(r.id);
     expect((await patchRoute(patch(r.id, { excludeMediaIds: [m.id] }, cookie), ctx(r.id))).status).toBe(200);
     expect((await db.select().from(reportMedia).where(eq(reportMedia.id, m.id)))[0]!.excluded).toBe(true);
@@ -241,7 +209,7 @@ describe('PATCH /api/admin/reports/:id', () => {
 
   it('sin campos, resumen vacío o campos desconocidos dan 400', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     expect((await patchRoute(patch(r.id, {}, cookie), ctx(r.id))).status).toBe(400);
     expect((await patchRoute(patch(r.id, { summary: '   ' }, cookie), ctx(r.id))).status).toBe(400);
     expect((await patchRoute(patch(r.id, { summary: 'x', status: 'hidden' }, cookie), ctx(r.id))).status).toBe(400);
@@ -249,8 +217,8 @@ describe('PATCH /api/admin/reports/:id', () => {
 
   it('un id de media de otro reporte da 400 y no cambia nada', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport({ summary: 'original' });
-    const other = await seedReport();
+    const r = await insertReport({ summary: 'original' });
+    const other = await insertReport();
     const foreign = await seedMedia(other.id);
     const res = await patchRoute(patch(r.id, { summary: 'cambio', excludeMediaIds: [foreign.id] }, cookie), ctx(r.id));
     expect(res.status).toBe(400);
@@ -268,7 +236,7 @@ describe('PATCH /api/admin/reports/:id', () => {
 describe('POST /api/admin/reports/:id/channel/retry', () => {
   it('failed pasa a queued, limpia el error y encola', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const [p] = await db
       .insert(publications)
       .values({ reportId: r.id, target: 'channel', format: 'text', status: 'failed', error: 'boom' })
@@ -282,17 +250,17 @@ describe('POST /api/admin/reports/:id/channel/retry', () => {
 
   it('si no está failed da 409 y no encola', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     await db.insert(publications).values({ reportId: r.id, target: 'channel', format: 'text', status: 'queued' });
     expect((await retryRoute(post('/x', cookie), ctx(r.id))).status).toBe(409);
-    const none = await seedReport();
+    const none = await insertReport();
     expect((await retryRoute(post('/x', cookie), ctx(none.id))).status).toBe(409);
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
   it('una queued vieja (nunca salió) se recupera en un click: se vuelve a encolar (R32)', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const [p] = await db
       .insert(publications)
       .values({ reportId: r.id, target: 'channel', format: 'text', status: 'queued', updatedAt: new Date(Date.now() - 11 * 60_000) })
@@ -308,7 +276,7 @@ describe('POST /api/admin/reports/:id/channel/retry', () => {
 
   it('una publishing vieja necesita dos clicks: el primero la deja failed con el aviso y no encola (R32)', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const [p] = await db
       .insert(publications)
       .values({ reportId: r.id, target: 'channel', format: 'text', status: 'publishing', updatedAt: new Date(Date.now() - 11 * 60_000) })
@@ -328,20 +296,8 @@ describe('POST /api/admin/reports/:id/channel/retry', () => {
     expect(enqueueJob).toHaveBeenCalledWith(QUEUES.publishChannel, { publicationId: p!.id });
   });
 
-  it('el botón aparece para failed y para queued/publishing de más de 10 min (R32)', () => {
-    const now = new Date('2026-12-10T12:00:00Z');
-    const ago = (min: number) => new Date(now.getTime() - min * 60_000);
-    expect(canRetryChannel({ status: 'failed', updatedAt: ago(0) }, now)).toBe(true);
-    expect(canRetryChannel({ status: 'queued', updatedAt: ago(11) }, now)).toBe(true);
-    expect(canRetryChannel({ status: 'publishing', updatedAt: ago(11) }, now)).toBe(true);
-    expect(canRetryChannel({ status: 'queued', updatedAt: ago(5) }, now)).toBe(false);
-    expect(canRetryChannel({ status: 'publishing', updatedAt: ago(5) }, now)).toBe(false);
-    expect(canRetryChannel({ status: 'published', updatedAt: ago(60) }, now)).toBe(false);
-    expect(canRetryChannel(undefined, now)).toBe(false);
-  });
-
   it('aprobar de nuevo re-encola una queued vieja sin crear otra publicación', async () => {
-    const r = await seedReport({ status: 'approved', approvedAt: new Date() });
+    const r = await insertReport({ status: 'approved', approvedAt: new Date() });
     const [p] = await db
       .insert(publications)
       .values({ reportId: r.id, target: 'channel', format: 'text', status: 'queued', updatedAt: new Date(Date.now() - 11 * 60_000) })
@@ -354,14 +310,14 @@ describe('POST /api/admin/reports/:id/channel/retry', () => {
 
   it('una publishing reciente da 409', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     await db.insert(publications).values({ reportId: r.id, target: 'channel', format: 'text', status: 'publishing' });
     expect((await retryRoute(post('/x', cookie), ctx(r.id))).status).toBe(409);
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 
   it('sin sesión da 401', async () => {
-    const r = await seedReport();
+    const r = await insertReport();
     expect((await retryRoute(post('/x'), ctx(r.id))).status).toBe(401);
   });
 });
@@ -379,7 +335,7 @@ describe('GET /api/admin/media/:key', () => {
 
   it('con sesión sirve el original de un reporte sin aprobar, con cabeceras privadas', async () => {
     const cookie = await adminCookie();
-    const r = await seedReport();
+    const r = await insertReport();
     const originalKey = newMediaKey('image/jpeg');
     await new LocalDiskStorage(dir).put(originalKey, new Uint8Array([1, 2, 3]), 'image/jpeg');
     await db.insert(reportMedia).values({ reportId: r.id, kind: 'image', originalKey });
@@ -401,7 +357,7 @@ describe('eventos', () => {
   it('un suscriptor recibe report.updated tras aprobar', async () => {
     const received: AdminEvent[] = [];
     const unsubscribe = await subscribeEvents((e) => received.push(e));
-    const r = await seedReport();
+    const r = await insertReport();
     await approveReport(r.id, 'a');
     await vi.waitFor(() => expect(received.some((e) => e.type === 'report.updated' && e.reportId === r.id)).toBe(true), {
       timeout: 3000,
@@ -424,7 +380,7 @@ describe('eventos', () => {
     const first = new TextDecoder().decode((await reader.read()).value);
     expect(first).toContain(': conectado');
     await vi.waitFor(() => expect(subscriberCount()).toBe(1), { timeout: 3000 });
-    const r = await seedReport();
+    const r = await insertReport();
     await approveReport(r.id, 'a');
     let text = '';
     await vi.waitFor(

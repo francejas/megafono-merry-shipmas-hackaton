@@ -1,8 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { POST as instagramRoute } from '@/app/api/admin/reports/[id]/instagram/route';
-import { auth } from '@/src/auth/auth';
-import { createAdmin } from '@/src/auth/create-admin';
 import type { WhatsAppClient } from '@/src/channels/whatsapp/client';
 import { env } from '@/src/config/env';
 import { db, pool } from '@/src/db/client';
@@ -16,10 +14,8 @@ vi.mock('@/src/jobs/boss', async (orig) => ({
   enqueueJob: vi.fn(async () => {}),
 }));
 import { QUEUES, enqueueJob } from '@/src/jobs/boss';
+import { BASE, adminCookie, insertContact, insertReport } from './helpers';
 
-const BASE = 'http://localhost:3000';
-const EMAIL = 'ivan@example.com';
-const PASSWORD = 'una-clave-larga-123';
 const mutableEnv = env as { IG_USER_ID?: string; IG_ACCESS_TOKEN?: string };
 
 afterAll(async () => {
@@ -31,38 +27,17 @@ beforeEach(() => {
   mutableEnv.IG_ACCESS_TOKEN = 'SECRETO';
 });
 
-async function adminCookie() {
-  await createAdmin(EMAIL, PASSWORD);
-  const res = await auth.handler(
-    new Request(`${BASE}/api/auth/sign-in/email`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', origin: BASE, 'x-forwarded-for': '10.1.1.1' },
-      body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
-    }),
-  );
-  return res.headers
-    .getSetCookie()
-    .map((c) => c.split(';')[0])
-    .join('; ');
-}
-
 async function seed(o: { status?: 'visible' | 'approved'; images?: number; lastInboundAt?: Date | null } = {}) {
-  const [c] = await db
-    .insert(contacts)
-    .values({ channel: 'whatsapp', externalId: `x${Math.random()}`, phone: '5492230000092' })
-    .returning();
+  const c = await insertContact();
   const [conv] = await db
     .insert(conversations)
-    .values({ contactId: c!.id, channel: 'whatsapp', lastInboundAt: o.lastInboundAt ?? null })
+    .values({ contactId: c.id, channel: 'whatsapp', lastInboundAt: o.lastInboundAt ?? null })
     .returning();
-  const [r] = await db
-    .insert(reports)
-    .values({ contactId: c!.id, category: 'pozo', summary: 'Pozo grande', status: o.status ?? 'visible' })
-    .returning();
+  const report = await insertReport({ contactId: c.id, category: 'pozo', subtype: null, summary: 'Pozo grande', status: o.status });
   for (let i = 0; i < (o.images ?? 1); i++) {
-    await db.insert(reportMedia).values({ reportId: r!.id, kind: 'image', originalKey: `o${i}.jpg`, derivedKey: `d${i}.jpg` });
+    await db.insert(reportMedia).values({ reportId: report.id, kind: 'image', originalKey: `o${i}.jpg`, derivedKey: `d${i}.jpg` });
   }
-  return { report: r!, conv: conv! };
+  return { report, conv: conv! };
 }
 
 const ctx = (id: string) => ({ params: Promise.resolve({ id }) });

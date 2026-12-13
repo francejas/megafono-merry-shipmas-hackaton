@@ -2,15 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WhatsAppClient } from '@/src/channels/whatsapp/client';
 import { db } from '@/src/db/client';
-import {
-  contacts,
-  conversations,
-  messages,
-  plateMatches,
-  pushSubscriptions,
-  reports,
-  user,
-} from '@/src/db/schema';
+import { conversations, messages, plateMatches, pushSubscriptions, reports, user } from '@/src/db/schema';
 
 vi.mock('@/src/jobs/boss', async (orig) => ({
   ...(await orig<typeof import('@/src/jobs/boss')>()),
@@ -20,6 +12,7 @@ import { QUEUES, enqueueJob } from '@/src/jobs/boss';
 import { handlePlateMatch } from '@/src/jobs/handlers/plate-match';
 import { handleSendPush } from '@/src/jobs/handlers/send-push';
 import { sendPushToAdmins } from '@/src/push/push';
+import { insertContact, insertReport } from './helpers';
 
 const HOUR = 3600_000;
 
@@ -37,10 +30,7 @@ function fakeWa(opts: { fail?: boolean } = {}) {
   return { wa, calls };
 }
 
-async function seedContact(phone: string) {
-  const [c] = await db.insert(contacts).values({ channel: 'whatsapp', externalId: phone, phone }).returning();
-  return c!;
-}
+const seedContact = (phone: string) => insertContact({ externalId: phone, phone });
 
 async function seedConv(contactId: string, lastInboundAgoH: number) {
   const [cv] = await db
@@ -50,13 +40,8 @@ async function seedConv(contactId: string, lastInboundAgoH: number) {
   return cv!;
 }
 
-async function seedReport(contactId: string, o: Partial<typeof reports.$inferInsert> = {}) {
-  const [r] = await db
-    .insert(reports)
-    .values({ contactId, category: 'robo', subtype: 'auto', plateNormalized: 'AB123CD', ...o })
-    .returning();
-  return r!;
-}
+const seedReport = (contactId: string, o: Partial<typeof reports.$inferInsert> = {}) =>
+  insertReport({ contactId, subtype: 'auto', plateNormalized: 'AB123CD', ...o });
 
 async function urgentOf(id: string) {
   const [r] = await db.select().from(reports).where(eq(reports.id, id));
@@ -118,13 +103,10 @@ describe('handlePlateMatch', () => {
   });
 
   it('dueño sin número (solo BSUID): le avisa a su BSUID', async () => {
-    const [owner] = await db
-      .insert(contacts)
-      .values({ channel: 'whatsapp', externalId: 'AR.1349120865530274191', phone: null })
-      .returning();
+    const owner = await insertContact({ externalId: 'AR.1349120865530274191', phone: null });
     const witness = await seedContact('5492230000093');
-    await seedConv(owner!.id, 30);
-    await seedReport(owner!.id);
+    await seedConv(owner.id, 30);
+    await seedReport(owner.id);
     const sighting = await seedReport(witness.id, { category: 'vehiculo_descartado', subtype: null });
     const { wa, calls } = fakeWa();
     await handlePlateMatch(sighting.id, { wa });

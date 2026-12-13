@@ -1,24 +1,17 @@
 import { eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
 import { db } from '@/src/db/client';
-import { contacts, reports } from '@/src/db/schema';
+import { reports } from '@/src/db/schema';
 import { geocodeMissingReports } from '@/src/reports/regeocode';
+import { insertReport } from './helpers';
 
-async function seed(o: Partial<typeof reports.$inferInsert>) {
-  const [c] = await db
-    .insert(contacts)
-    .values({ channel: 'whatsapp', externalId: `g${Math.random()}`, phone: '5492230000093' })
-    .returning();
-  const [r] = await db.insert(reports).values({ contactId: c!.id, category: 'robo', subtype: 'auto', ...o }).returning();
-  return r!;
-}
 const reportOf = async (id: string) => (await db.select().from(reports).where(eq(reports.id, id)))[0]!;
 
 it('ubica los reportes sin coordenadas que tienen dirección y deja los demás como están', async () => {
-  const sinUbicar = await seed({ addressText: 'Hernandarias y González Chávez' });
-  const noEncontrado = await seed({ addressText: 'Calle Inventada 123' });
-  const sinDireccion = await seed({});
-  const yaUbicado = await seed({ addressText: 'Luro 100', lat: -38, lng: -57.55, locationConfidence: 0.9 });
+  const sinUbicar = await insertReport({ addressText: 'Hernandarias y González Chávez' });
+  const noEncontrado = await insertReport({ addressText: 'Calle Inventada 123' });
+  const sinDireccion = await insertReport();
+  const yaUbicado = await insertReport({ addressText: 'Luro 100', lat: -38, lng: -57.55, locationConfidence: 0.9 });
 
   const geocode = vi.fn(async (text: string) =>
     text.startsWith('Hernandarias')

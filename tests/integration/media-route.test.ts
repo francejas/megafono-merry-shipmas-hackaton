@@ -6,10 +6,11 @@ import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GET } from '@/app/media/[key]/route';
 import { db } from '@/src/db/client';
-import { contacts, reportMedia, reports, settings, type ReportStatus } from '@/src/db/schema';
+import { reportMedia, settings, type ReportStatus } from '@/src/db/schema';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
 import { LocalDiskStorage, newMediaKey } from '@/src/media/storage';
 import { setMediaStorage } from '@/src/media/storage-instance';
+import { insertReport } from './helpers';
 
 let dir: string;
 let storage: LocalDiskStorage;
@@ -33,17 +34,8 @@ const jpeg = () =>
 const call = (key: string) =>
   GET(new Request(`http://localhost/media/${key}`), { params: Promise.resolve({ key }) } as never);
 
-async function seedReport(status: ReportStatus = 'visible', mediaApproved = false) {
-  const [c] = await db.insert(contacts).values({ channel: 'whatsapp', externalId: 'x', phone: 'x' }).returning();
-  const [r] = await db
-    .insert(reports)
-    .values({ contactId: c!.id, category: 'robo', status, mediaApproved })
-    .returning();
-  return r!;
-}
-
 async function seedWithDerived(o: { status: ReportStatus; mediaApproved: boolean; excluded?: boolean }) {
-  const report = await seedReport(o.status, o.mediaApproved);
+  const report = await insertReport({ status: o.status, mediaApproved: o.mediaApproved });
   const originalKey = newMediaKey('image/jpeg');
   const derivedKey = newMediaKey('image/jpeg');
   await storage.put(originalKey, await jpeg(), 'image/jpeg');
@@ -120,7 +112,7 @@ describe('derive-media', () => {
   }
 
   it('deriva imágenes con marca de agua, es idempotente y saltea video, excluidos y faltantes', async () => {
-    const report = await seedReport();
+    const report = await insertReport();
     const image = await addMedia(report.id);
     const video = await addMedia(report.id, { kind: 'video' });
     const excluded = await addMedia(report.id, { excluded: true });
@@ -142,7 +134,7 @@ describe('derive-media', () => {
   });
 
   it('un archivo corrupto no bloquea a los demás: deriva el válido y el handler falla para reintentar', async () => {
-    const report = await seedReport();
+    const report = await insertReport();
     const badKey = newMediaKey('image/jpeg');
     await storage.put(badKey, new Uint8Array([1, 2, 3, 4]), 'image/jpeg');
     const [bad] = await db
@@ -160,7 +152,7 @@ describe('derive-media', () => {
 
   it('usa la configuración guardada en settings', async () => {
     await db.insert(settings).values({ key: 'watermark', value: { position: 'top-left', widthPct: 30, opacity: 1 } });
-    const report = await seedReport();
+    const report = await insertReport();
     const image = await addMedia(report.id);
     await deriveReportMedia(report.id);
     const out = await storage.get((await derivedOf(image.id))!);
