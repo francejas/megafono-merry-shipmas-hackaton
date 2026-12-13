@@ -48,13 +48,12 @@ async function ReportContent({ params }: { params: PageProps<'/admin/reports/[id
 
   const [report] = await db.select().from(reports).where(eq(reports.id, id));
   if (!report) notFound();
-  const [contact] = await db.select().from(contacts).where(eq(contacts.id, report.contactId));
-  const media = await db.select().from(reportMedia).where(eq(reportMedia.reportId, id)).orderBy(asc(reportMedia.createdAt), asc(reportMedia.id));
-  const pubs = await db.select().from(publications).where(eq(publications.reportId, id)).orderBy(desc(publications.createdAt));
-  const matches = await db
-    .select()
-    .from(plateMatches)
-    .where(or(eq(plateMatches.theftReportId, id), eq(plateMatches.sightingReportId, id)));
+  const [[contact], media, pubs, matches] = await Promise.all([
+    db.select().from(contacts).where(eq(contacts.id, report.contactId)),
+    db.select().from(reportMedia).where(eq(reportMedia.reportId, id)).orderBy(asc(reportMedia.createdAt), asc(reportMedia.id)),
+    db.select().from(publications).where(eq(publications.reportId, id)).orderBy(desc(publications.createdAt)),
+    db.select().from(plateMatches).where(or(eq(plateMatches.theftReportId, id), eq(plateMatches.sightingReportId, id))),
+  ]);
 
   const lastInstagram = pubs.find((p) => p.target === 'instagram');
   const lastChannel = pubs.find((p) => p.target === 'channel');
