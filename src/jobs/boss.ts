@@ -1,5 +1,6 @@
 import { PgBoss } from 'pg-boss';
 import { directDatabaseUrl, env } from '@/src/config/env';
+import { describeError } from '@/src/errors';
 
 export const QUEUES = {
   processConversation: 'process-conversation',
@@ -47,7 +48,7 @@ let bossPromise: Promise<PgBoss> | undefined;
 export function getBoss(): Promise<PgBoss> {
   bossPromise ??= (async () => {
     const boss = new PgBoss({ connectionString: directDatabaseUrl() });
-    boss.on('error', (err) => console.error('[pg-boss]', err));
+    boss.on('error', (err) => console.error('[pg-boss]', describeError(err)));
     await boss.start();
     for (const name of Object.values(QUEUES)) {
       const isConversation = name === QUEUES.processConversation;

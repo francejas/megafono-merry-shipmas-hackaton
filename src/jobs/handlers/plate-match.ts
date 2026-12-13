@@ -5,6 +5,7 @@ import { copy } from '@/src/bot/copy';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import { contacts, conversations, messages, plateMatches, reports, type Report } from '@/src/db/schema';
+import { describeError } from '@/src/errors';
 import { notifyEvent } from '@/src/events/notify';
 import { QUEUES, enqueueJob } from '@/src/jobs/boss';
 import { findMatches } from '@/src/reports/plate-match';
@@ -60,7 +61,7 @@ async function notifyOwner(theft: Report, sighting: Report, deps: PlateMatchDeps
       wamid = await wa.sendTemplate(to, TEMPLATE, [zone, when]);
     }
   } catch (err) {
-    console.error('[plate-match] falló el aviso al vecino', { reportId: theft.id, error: String(err) });
+    console.error('[plate-match] falló el aviso al vecino', { reportId: theft.id, error: describeError(err) });
     return false;
   }
   if (conv) {

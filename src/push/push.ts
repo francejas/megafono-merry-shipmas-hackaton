@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import { pushSubscriptions } from '@/src/db/schema';
+import { describeError } from '@/src/errors';
 
 /** Lo que lee el service worker del panel. Nunca lleva teléfonos ni nombres de vecinos. */
 export interface PushPayload {
@@ -61,7 +62,7 @@ export async function sendPushToAdmins(payload: PushPayload, deps: PushDeps = {}
       if (status === 404 || status === 410) {
         await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, subs[i]!.id));
       } else {
-        console.error('[push] falló el envío', { subscriptionId: subs[i]!.id, status, error: String(r.reason) });
+        console.error('[push] falló el envío', { subscriptionId: subs[i]!.id, error: describeError(r.reason) });
       }
     }),
   );

@@ -69,7 +69,7 @@ async function notifyNeighbor(reportId: string, permalink: string, deps: Publish
       .values({ conversationId: conv.id, direction: 'out', externalId: wamid || null, kind: 'text', text, processedAt: now })
       .onConflictDoNothing();
   } catch (err) {
-    console.error('[publish-instagram] falló el aviso al vecino', { reportId, error: String(err) });
+    console.error('[publish-instagram] falló el aviso al vecino', { reportId, error: describeError(err) });
   }
 }
 
@@ -82,7 +82,7 @@ async function markPublished(pub: Publication, mediaId: string | null, deps: Pub
       permalink = await getPermalink(mediaId, deps);
     } catch (err) {
       // El post ya está publicado: sin permalink se sigue igual.
-      console.error('[publish-instagram] no se pudo leer el permalink', { publicationId: pub.id, error: String(err) });
+      console.error('[publish-instagram] no se pudo leer el permalink', { publicationId: pub.id, error: describeError(err) });
     }
   }
   await setState(pub, {

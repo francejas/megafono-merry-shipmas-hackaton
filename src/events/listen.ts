@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import pg from 'pg';
 import { directDatabaseUrl } from '@/src/config/env';
+import { describeError } from '@/src/errors';
 import { EVENTS_CHANNEL, type AdminEvent } from '@/src/events/notify';
 
 export type { AdminEvent } from '@/src/events/notify';
@@ -60,7 +61,7 @@ async function connect(): Promise<void> {
     scheduleReconnect();
   };
   c.on('error', (err) => {
-    console.error('[events] conexión LISTEN caída', String(err));
+    console.error('[events] conexión LISTEN caída', describeError(err));
     drop();
   });
   c.on('end', drop);
@@ -119,7 +120,7 @@ export async function subscribeEvents(listener: (event: AdminEvent) => void): Pr
       await start();
     } catch (err) {
       // El primer intento falló: el stream igual queda abierto y se reintenta en segundo plano.
-      console.error('[events] no se pudo escuchar', String(err));
+      console.error('[events] no se pudo escuchar', describeError(err));
       scheduleReconnect();
     }
   }

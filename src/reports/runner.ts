@@ -156,10 +156,7 @@ async function send(ctx: Ctx, text: string, buttons?: { id: ButtonId; title: str
   } catch (err) {
     // Los envíos van DESPUÉS del commit de los efectos: un fallo acá nunca reintenta el trabajo
     // (los efectos ya están guardados). El vecino puede volver a escribir.
-    console.error(
-      `[runner] no se pudo enviar el mensaje (conversationId=${ctx.conv.id})`,
-      err instanceof Error ? err.message : err,
-    );
+    console.error(`[runner] no se pudo enviar el mensaje (conversationId=${ctx.conv.id})`, describeError(err));
   }
 }
 
@@ -189,7 +186,7 @@ async function downloadMedia(ctx: Ctx, m: Message): Promise<{ bytes: Uint8Array;
     // Error permanente (404, mime no soportado...): reintentar no lo arregla. Se sigue sin el archivo.
     console.error(
       `[runner] no se pudo descargar la media (conversationId=${ctx.conv.id}, messageId=${m.id})`,
-      err instanceof Error ? err.message : err,
+      describeError(err),
     );
     return null;
   }

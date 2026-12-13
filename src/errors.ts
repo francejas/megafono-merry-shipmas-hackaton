@@ -1,18 +1,18 @@
 /**
  * Resumen de un error que es seguro loguear. Un error de query de Drizzle lleva el SQL y los params en el
  * `message` (acá serían las credenciales de Baileys o el QR), así que NUNCA se usa `message` ni `String(err)`:
- * solo el nombre y, si hay, el código (Postgres, HTTP o de Baileys).
+ * solo el nombre y, si hay, el código (Postgres, HTTP o de Baileys). pg-boss emite objetos comunes en vez de
+ * `Error`: de esos también se lee el código.
  */
 export function describeError(err: unknown): string {
-  if (!(err instanceof Error)) return typeof err;
-  const cause = (err as { cause?: unknown }).cause;
   const pick = (o: unknown): string | number | undefined => {
-    const x = o as { code?: unknown; statusCode?: unknown; output?: { statusCode?: unknown } } | null | undefined;
-    for (const v of [x?.code, x?.statusCode, x?.output?.statusCode]) if (typeof v === 'string' || typeof v === 'number') return v;
-    return undefined;
+    const x = o as { code?: unknown; status?: unknown; statusCode?: unknown; output?: { statusCode?: unknown } } | null | undefined;
+    if (typeof x?.code === 'string') return x.code;
+    return [x?.code, x?.status, x?.statusCode, x?.output?.statusCode].find((v) => typeof v === 'number');
   };
-  const code = pick(err) ?? pick(cause);
-  return code === undefined ? err.name : `${err.name} (${code})`;
+  const name = err instanceof Error ? err.name : typeof err;
+  const code = pick(err) ?? pick((err as { cause?: unknown } | null | undefined)?.cause);
+  return code === undefined ? name : `${name} (${code})`;
 }
 
 /** Error propio, sin `cause` ni params, para relanzar desde el almacén de credenciales. */
