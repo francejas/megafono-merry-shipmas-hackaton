@@ -29,7 +29,6 @@ const MAX_BACKOFF_MS = 60_000;
  */
 export class ChannelSocket implements ChannelSender {
   status: ChannelStatus = 'disconnected';
-  lastQr?: string;
 
   private sock?: WASocket;
   private attempt = 0;
@@ -62,7 +61,6 @@ export class ChannelSocket implements ChannelSender {
 
   private async publishState(status: ChannelStatus, qr?: string): Promise<void> {
     this.status = status;
-    this.lastQr = qr;
     try {
       await setSetting('channelStatus', status);
       await setSetting('channelQr', qr ?? null);
