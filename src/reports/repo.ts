@@ -279,21 +279,20 @@ export async function answerPlateQuery(
 export async function resolveLatestActiveReport(
   contactId: string,
   now: Date,
-  executor: Pick<typeof db, 'select' | 'update'> = db,
+  tx: Tx,
 ): Promise<boolean> {
-  const [latest] = await executor
+  const [latest] = await tx
     .select({ id: reports.id, status: reports.status })
     .from(reports)
     .where(
       and(eq(reports.contactId, contactId), inArray(reports.status, ACTIVE_STATUSES), isNull(reports.resolvedAt)),
     )
     .orderBy(desc(reports.createdAt))
-    .limit(1);
+    .limit(1)
+    // Aprobar bloquea la misma fila: sin esto, el estado leído puede ser viejo al escribir.
+    .for('update');
   if (!latest) return false;
-  await executor
-    .update(reports)
-    .set(resolvePatch(latest.status, now))
-    .where(eq(reports.id, latest.id));
+  await tx.update(reports).set(resolvePatch(latest.status, now)).where(eq(reports.id, latest.id));
   return true;
 }
 
