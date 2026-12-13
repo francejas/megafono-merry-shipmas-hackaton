@@ -1,9 +1,9 @@
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { copy } from '@/src/bot/copy';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
-import { publications, reportMedia, type Publication } from '@/src/db/schema';
+import { publications, type Publication } from '@/src/db/schema';
 import { notifyEvent } from '@/src/events/notify';
 import { INSTAGRAM_QUEUE_OPTIONS } from '@/src/jobs/boss';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
@@ -18,6 +18,7 @@ import {
   type InstagramFormat,
 } from '@/src/publish/instagram';
 import { describeError } from '@/src/errors';
+import { ANY_STATUS, derivedImageKeys, transition } from '@/src/publish/publications';
 import { UNCONFIRMED_ERROR } from '@/src/publish/stale';
 import { notifyNeighbor, type NotifyNeighborDeps } from '@/src/reports/notify-neighbor';
 import { isTransient } from '@/src/reports/runner';
@@ -52,13 +53,8 @@ async function markPublished(pub: Publication, mediaId: string | null, deps: Pub
       console.error('[publish-instagram] no se pudo leer el permalink', { publicationId: pub.id, error: describeError(err) });
     }
   }
-  await setState(pub, {
-    status: 'published',
-    externalId: mediaId,
-    permalink: permalink ?? null,
-    publishedAt: (deps.now ?? (() => new Date()))(),
-    error: null,
-  });
+  const set = { externalId: mediaId, permalink: permalink ?? null, publishedAt: deps.now?.() ?? new Date() };
+  await db.transaction((tx) => transition(tx, pub.id, ANY_STATUS, 'published', set));
   if (permalink) await notifyNeighbor(pub.reportId, copy.publishedInstagram(permalink), deps);
 }
 
@@ -88,19 +84,7 @@ export async function runPublishInstagram(
     } else {
       // El admin puede publicar justo después de aprobar, con los derivados todavía pendientes.
       await deriveReportMedia(pub.reportId);
-      const rows = await db
-        .select({ key: reportMedia.derivedKey })
-        .from(reportMedia)
-        .where(
-          and(
-            eq(reportMedia.reportId, pub.reportId),
-            eq(reportMedia.kind, 'image'),
-            eq(reportMedia.excluded, false),
-            isNotNull(reportMedia.derivedKey),
-          ),
-        )
-        .orderBy(asc(reportMedia.createdAt), asc(reportMedia.id));
-      const keys = pickImageKeys(format, rows.map((r) => r.key!));
+      const keys = pickImageKeys(format, await derivedImageKeys(pub.reportId));
       if (keys.length === 0) throw new InstagramError('El reporte no tiene imágenes con marca de agua para publicar');
 
       ({ mediaId } = await publishToInstagram(

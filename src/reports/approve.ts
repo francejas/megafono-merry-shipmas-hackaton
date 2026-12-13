@@ -1,10 +1,11 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/src/db/client';
-import { publications, reports, type PublicationStatus, type ReportStatus } from '@/src/db/schema';
+import { publications, reports, type Publication, type PublicationStatus, type ReportStatus } from '@/src/db/schema';
 import { goesToChannel, type Category } from '@/src/domain/categories';
 import { notifyEvent } from '@/src/events/notify';
 import { QUEUES } from '@/src/jobs/boss';
 import { enqueueAfterCommit } from '@/src/jobs/enqueue';
+import { transition } from '@/src/publish/publications';
 import type { PendingJob, Tx } from '@/src/reports/repo';
 
 export class ReportNotFoundError extends Error {
@@ -52,14 +53,22 @@ export function canRetryChannel(
   return (last.status === 'queued' || last.status === 'publishing') && isStale(last, now);
 }
 
-/** Estados de una publicación del Canal que ya cuentan como "hay una": no se crea otra. */
-const LIVE_CHANNEL_STATUSES = ['queued', 'publishing', 'published'] as const;
+async function lastChannelPublication(tx: Tx, reportId: string): Promise<Publication | undefined> {
+  const [last] = await tx
+    .select()
+    .from(publications)
+    .where(and(eq(publications.reportId, reportId), eq(publications.target, 'channel')))
+    .orderBy(desc(publications.createdAt))
+    .limit(1);
+  return last;
+}
 
 /**
  * Aprueba un reporte (todo en una transacción con el reporte bloqueado):
  * `visible`/`held` pasan a `approved`; `approved` y `resolved` conservan su estado. Un `held` que el vecino
  * ya dio por resuelto (`resolvedAt`) pasa a `resolved` (R25). Siempre deja
- * `mediaApproved`. Un `resolved` nunca crea publicación del Canal (R21). Si la categoría va al Canal y no hay una publicación viva, crea una en `queued`.
+ * `mediaApproved`. Un `resolved` nunca crea publicación del Canal (R21). Si la categoría va al Canal y el reporte
+ * todavía no tiene una publicación ahí (tampoco fallida), la crea en `queued`.
  */
 export async function approveReport(reportId: string, userId: string): Promise<ApproveResult> {
   const { result, jobs } = await db.transaction((tx) => approveInTx(tx, reportId, userId));
@@ -96,37 +105,14 @@ export async function approveInTx(
   let channelPublicationId: string | undefined;
   // Un reporte resuelto no sale al Canal: publicarlo como alerta vigente desinformaría.
   if (status !== 'resolved' && goesToChannel(report.category as Category, report.subtype ?? undefined)) {
-    const [live] = await tx
-      .select({ id: publications.id, status: publications.status, updatedAt: publications.updatedAt })
-      .from(publications)
-      .where(
-        and(
-          eq(publications.reportId, reportId),
-          eq(publications.target, 'channel'),
-          inArray(publications.status, [...LIVE_CHANNEL_STATUSES]),
-        ),
-      )
-      .limit(1);
-    const [failed] = live
-      ? []
-      : await tx
-          .select({ id: publications.id })
-          .from(publications)
-          .where(
-            and(
-              eq(publications.reportId, reportId),
-              eq(publications.target, 'channel'),
-              eq(publications.status, 'failed'),
-            ),
-          )
-          .limit(1);
-    if (live?.status === 'queued' && isStale(live, new Date())) {
+    const last = await lastChannelPublication(tx, reportId);
+    if (last?.status === 'queued' && isStale(last, new Date())) {
       // Una `queued` vieja nunca salió (se perdió el encolado): se vuelve a encolar. El reclamo atómico
       // del handler hace inofensivo un trabajo de más. Una `publishing` vieja no se toca: la resuelve el reintento.
-      await tx.update(publications).set({ status: 'queued' }).where(eq(publications.id, live.id));
-      jobs.push({ queue: QUEUES.publishChannel, data: { publicationId: live.id } });
+      await tx.update(publications).set({ status: 'queued' }).where(eq(publications.id, last.id));
+      jobs.push({ queue: QUEUES.publishChannel, data: { publicationId: last.id } });
     }
-    if (!live && !failed) {
+    if (!last) {
       const [pub] = await tx
         .insert(publications)
         .values({ reportId, target: 'channel', format: 'text', status: 'queued', publishedBy: userId })
@@ -155,32 +141,16 @@ export async function retryChannelPublication(reportId: string): Promise<RetryCh
   const result = await db.transaction(async (tx): Promise<RetryChannelResult> => {
     const [report] = await tx.select({ id: reports.id }).from(reports).where(eq(reports.id, reportId)).for('update');
     if (!report) throw new ReportNotFoundError();
-    const [last] = await tx
-      .select()
-      .from(publications)
-      .where(and(eq(publications.reportId, reportId), eq(publications.target, 'channel')))
-      .orderBy(desc(publications.createdAt))
-      .limit(1);
+    const last = await lastChannelPublication(tx, reportId);
     if (!last || !canRetryChannel(last)) throw new ChannelNotRetryableError();
     if (last.status === 'publishing') {
       // El worker se cayó a mitad de un envío: no se sabe si salió. Se deja constancia y no se reencola.
-      const marked = await tx
-        .update(publications)
-        .set({ status: 'failed', error: CHANNEL_UNCONFIRMED_ERROR })
-        .where(and(eq(publications.id, last.id), eq(publications.status, 'publishing')))
-        .returning({ id: publications.id });
-      if (marked.length === 0) throw new ChannelNotRetryableError();
-      await notifyEvent(tx, { type: 'publication.updated', reportId, publicationId: last.id });
+      const marked = await transition(tx, last.id, ['publishing'], 'failed', { error: CHANNEL_UNCONFIRMED_ERROR });
+      if (!marked) throw new ChannelNotRetryableError();
       return { publicationId: last.id, outcome: 'unconfirmed', message: CHANNEL_UNCONFIRMED_ERROR };
     }
     // `failed`, o `queued` vieja: queda `queued` (con updatedAt nuevo) y se encola.
-    const changed = await tx
-      .update(publications)
-      .set({ status: 'queued', error: null })
-      .where(and(eq(publications.id, last.id), eq(publications.status, last.status)))
-      .returning({ id: publications.id });
-    if (changed.length === 0) throw new ChannelNotRetryableError();
-    await notifyEvent(tx, { type: 'publication.updated', reportId, publicationId: last.id });
+    if (!(await transition(tx, last.id, [last.status], 'queued'))) throw new ChannelNotRetryableError();
     return { publicationId: last.id, outcome: 'queued' };
   });
   if (result.outcome === 'queued') {

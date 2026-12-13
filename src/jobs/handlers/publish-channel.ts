@@ -1,13 +1,14 @@
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
-import { publications, reportMedia, reports, settings, type Publication } from '@/src/db/schema';
+import { publications, reports, settings, type Publication } from '@/src/db/schema';
 import { notifyEvent } from '@/src/events/notify';
 import { deriveReportMedia } from '@/src/jobs/handlers/derive-media';
 import { getMediaStorage } from '@/src/media/storage-instance';
 import { nextChannelSlot } from '@/src/publish/channel/publisher';
 import { describeError } from '@/src/errors';
+import { ANY_STATUS, derivedImageKeys, transition } from '@/src/publish/publications';
 import { getFlag, getSetting } from '@/src/publish/channel/settings';
 import { channelTextForReport } from '@/src/publish/channel/text';
 import { getChannelSocket, type ChannelSender } from '@/src/publish/channel/socket';
@@ -44,25 +45,6 @@ async function setState(pub: Publication, set: Partial<typeof publications.$infe
   });
 }
 
-/** Primer derivado de imagen no excluido, en orden (createdAt, id); null si no hay o no se puede leer. */
-async function firstDerivedImage(reportId: string): Promise<Uint8Array | null> {
-  const [row] = await db
-    .select({ key: reportMedia.derivedKey })
-    .from(reportMedia)
-    .where(
-      and(
-        eq(reportMedia.reportId, reportId),
-        eq(reportMedia.kind, 'image'),
-        eq(reportMedia.excluded, false),
-        isNotNull(reportMedia.derivedKey),
-      ),
-    )
-    .orderBy(asc(reportMedia.createdAt), asc(reportMedia.id))
-    .limit(1);
-  if (!row?.key) return null;
-  return (await getMediaStorage().get(row.key))?.bytes ?? null;
-}
-
 /**
  * Handler de `publish-channel`. Reclama la publicación con un UPDATE atómico (`queued` -> `publishing`): si
  * dos jobs llegan con el mismo id, solo uno envía. Cualquier falla deja `failed` y NO relanza: el reintento
@@ -74,13 +56,8 @@ export async function runPublishChannel(publicationId: string, deps: PublishChan
   const jid = 'jid' in deps ? deps.jid : env.CHANNEL_JID;
   const getSocket = deps.socket ? () => deps.socket : (deps.getSocket ?? getChannelSocket);
 
-  const [pub] = await db
-    .update(publications)
-    .set({ status: 'publishing', error: null })
-    .where(and(eq(publications.id, publicationId), eq(publications.status, 'queued'), eq(publications.target, 'channel')))
-    .returning();
+  const pub = await transition(db, publicationId, ['queued'], 'publishing', {}, eq(publications.target, 'channel'));
   if (!pub) return;
-  await notifyEvent(db, { type: 'publication.updated', reportId: pub.reportId, publicationId: pub.id });
 
   let sent: { id?: string };
   let sentAt: Date;
@@ -99,6 +76,7 @@ export async function runPublishChannel(publicationId: string, deps: PublishChan
     if (!report) throw new AdminMessageError('Reporte inexistente');
     const text = channelTextForReport(report);
 
+    let imageBytes: Uint8Array | undefined;
     // Solo publica con imagen una publicación aprobada por una persona (la automática va siempre en texto).
     const withImage = pub.publishedBy !== 'auto' && report.mediaApproved && (await getFlag('channelSendImages'));
     if (withImage) {
@@ -109,8 +87,9 @@ export async function runPublishChannel(publicationId: string, deps: PublishChan
       } catch (err) {
         console.error('[publish-channel] no se pudo derivar la imagen, sale solo el texto', { publicationId, error: describeError(err) });
       }
+      const [key] = await derivedImageKeys(report.id);
+      imageBytes = key ? (await getMediaStorage().get(key))?.bytes : undefined;
     }
-    const imageBytes = withImage ? await firstDerivedImage(report.id) : null;
 
     // Turno entre envíos (la cola corre con concurrencia 1, así los turnos se serializan). Cuenta el último
     // envío guardado en la base y el que este proceso recuerda en memoria (por si la base falló al guardarlo).
@@ -140,11 +119,7 @@ export async function runPublishChannel(publicationId: string, deps: PublishChan
         .insert(settings)
         .values({ key: 'channelLastSentAt', value: sentAt.toISOString() })
         .onConflictDoUpdate({ target: settings.key, set: { value: sentAt.toISOString(), updatedAt: new Date() } });
-      await tx
-        .update(publications)
-        .set({ status: 'published', externalId: sent.id ?? null, publishedAt: sentAt, error: null })
-        .where(eq(publications.id, pub.id));
-      await notifyEvent(tx, { type: 'publication.updated', reportId: pub.reportId, publicationId: pub.id });
+      await transition(tx, pub.id, ANY_STATUS, 'published', { externalId: sent.id ?? null, publishedAt: sentAt });
     });
   } catch (err) {
     console.error('[publish-channel] salió al Canal pero no se pudo guardar el resultado', {
