@@ -56,5 +56,3 @@ jobs:
           cache: npm
       - run: npm ci
       - run: bash scripts/test-worker-image.sh
-        env:
-          MEDIR_SEGUNDOS: 120
