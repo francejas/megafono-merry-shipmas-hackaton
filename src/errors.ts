@@ -22,3 +22,13 @@ export class AuthStoreError extends Error {
     this.name = 'AuthStoreError';
   }
 }
+
+const NETWORK_CODES = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_.*)$/;
+
+/** Falla de red de fetch (undici): `TypeError: fetch failed` o una causa con código de red. Un TypeError cualquiera es un bug. */
+export function isNetworkError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (err instanceof TypeError && err.message === 'fetch failed') return true;
+  const code = (err.cause as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' && NETWORK_CODES.test(code);
+}

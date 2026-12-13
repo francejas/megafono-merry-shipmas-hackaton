@@ -18,7 +18,7 @@ import {
   type InstagramDeps,
   type InstagramFormat,
 } from '@/src/publish/instagram';
-import { describeError } from '@/src/publish/channel/safe-error';
+import { describeError } from '@/src/errors';
 import { UNCONFIRMED_ERROR } from '@/src/publish/stale';
 import { isTransient } from '@/src/reports/runner';
 

@@ -22,6 +22,7 @@ import {
   type MenuChoice,
 } from '@/src/domain/conversation';
 import { normalizePlate } from '@/src/domain/plates';
+import { describeError, isNetworkError } from '@/src/errors';
 import { geocode as defaultGeocode, type GeocodeResult } from '@/src/geocode/geocode';
 import { QUEUES, enqueueJob } from '@/src/jobs/boss';
 import { LlmUnavailableError, extract as defaultExtract, type ExtractInput } from '@/src/llm/extract';
@@ -29,7 +30,6 @@ import type { Extraction } from '@/src/llm/schema';
 import type { Category } from '@/src/domain/categories';
 import { newMediaKey, type MediaStorage } from '@/src/media/storage';
 import { getMediaStorage } from '@/src/media/storage-instance';
-import { describeError } from '@/src/publish/channel/safe-error';
 import {
   answerPlateQuery,
   countReportsToday,
@@ -168,16 +168,6 @@ export function isTransient(err: unknown): boolean {
   if (err instanceof LlmUnavailableError) return !err.fatal;
   if (err instanceof WhatsAppApiError) return err.status === 429 || err.status >= 500;
   return isNetworkError(err);
-}
-
-const NETWORK_CODES = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR_.*)$/;
-
-/** Falla de red de fetch (undici): `TypeError: fetch failed` o una causa con código de red. Un TypeError cualquiera es un bug. */
-function isNetworkError(err: unknown): boolean {
-  if (!(err instanceof Error)) return false;
-  if (err instanceof TypeError && err.message === 'fetch failed') return true;
-  const code = (err.cause as { code?: unknown } | undefined)?.code;
-  return typeof code === 'string' && NETWORK_CODES.test(code);
 }
 
 async function downloadMedia(ctx: Ctx, m: Message): Promise<{ bytes: Uint8Array; mimeType: string } | null> {

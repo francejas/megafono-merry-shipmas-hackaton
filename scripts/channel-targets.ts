@@ -6,7 +6,7 @@ import { makeWASocket } from 'baileys';
 import { pino } from 'pino';
 import { pool } from '@/src/db/client';
 import { loadPostgresAuthState } from '@/src/publish/channel/auth-state';
-import { describeError } from '@/src/publish/channel/safe-error';
+import { describeError } from '@/src/errors';
 import { describeTargets } from '@/src/publish/channel/targets';
 
 const TIMEOUT_MS = 30_000;

@@ -3,7 +3,7 @@ import { pino } from 'pino';
 import { db } from '@/src/db/client';
 import { notifyEvent } from '@/src/events/notify';
 import { clearPostgresAuthState, loadPostgresAuthState } from '@/src/publish/channel/auth-state';
-import { describeError } from '@/src/publish/channel/safe-error';
+import { describeError } from '@/src/errors';
 import { setSetting } from '@/src/publish/channel/settings';
 
 export type ChannelStatus = 'disconnected' | 'qr' | 'connected';

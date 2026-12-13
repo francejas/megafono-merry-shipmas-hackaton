@@ -1,7 +1,7 @@
 import { eq, inArray, ne, sql } from 'drizzle-orm';
 import { BufferJSON, initAuthCreds, proto, type AuthenticationCreds, type AuthenticationState, type SignalDataTypeMap } from 'baileys';
 import { db } from '@/src/db/client';
-import { AuthStoreError } from '@/src/publish/channel/safe-error';
+import { AuthStoreError } from '@/src/errors';
 import { baileysAuth } from '@/src/db/schema';
 
 /*
