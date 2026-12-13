@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { describeError, isNetworkError } from '@/src/errors';
 import { closeEventListener, configureListenerForTests, subscribeEvents } from '@/src/events/listen';
+import { enqueueJob } from '@/src/jobs/boss';
+import { enqueueAfterCommit } from '@/src/jobs/enqueue';
+
+vi.mock('@/src/jobs/boss', () => ({ enqueueJob: vi.fn() }));
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -32,6 +36,15 @@ describe('isNetworkError', () => {
   ])('%s', (_case, err, expected) => {
     expect(isNetworkError(err)).toBe(expected);
   });
+});
+
+it('enqueueAfterCommit: un fallo se loguea sin el mensaje y no frena a los demás trabajos', async () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.mocked(enqueueJob).mockRejectedValueOnce(Object.assign(new Error(secret), { code: '57P01' }));
+  const failed = { queue: 'derive-media', data: { reportId: 'r1' } } as const;
+  await enqueueAfterCommit([failed, { queue: 'publish-channel', data: { publicationId: 'p1' } }]);
+  expect(vi.mocked(enqueueJob).mock.calls.map(([queue]) => queue)).toEqual(['derive-media', 'publish-channel']);
+  expect(log.mock.calls).toEqual([['[jobs] no se pudo encolar', { ...failed, error: 'Error (57P01)' }]]);
 });
 
 it('el aviso de que LISTEN no conecta lleva el código y no el mensaje del error', async () => {

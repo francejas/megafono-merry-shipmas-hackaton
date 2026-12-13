@@ -7,7 +7,8 @@ import { db } from '@/src/db/client';
 import { contacts, conversations, messages, plateMatches, reports, type Report } from '@/src/db/schema';
 import { describeError } from '@/src/errors';
 import { notifyEvent } from '@/src/events/notify';
-import { QUEUES, enqueueJob } from '@/src/jobs/boss';
+import { QUEUES } from '@/src/jobs/boss';
+import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { findMatches } from '@/src/reports/plate-match';
 
 const DAY_MS = 24 * 3600_000;
@@ -73,14 +74,6 @@ async function notifyOwner(theft: Report, sighting: Report, deps: PlateMatchDeps
   return true;
 }
 
-async function enqueuePush(data: object, reportId: string): Promise<void> {
-  try {
-    await enqueueJob(QUEUES.sendPush, data);
-  } catch (err) {
-    console.error('[plate-match] no se pudo encolar el push', { reportId, error: String(err) });
-  }
-}
-
 /**
  * Cruza el reporte con los robos vigentes. Para avistamientos, descartados y abandonados también manda el
  * único push del reporte (R31): uno de coincidencia (cuyo "Aprobar" aprueba ESTE reporte, la alerta que va al
@@ -91,7 +84,9 @@ export async function handlePlateMatch(reportId: string, deps: PlateMatchDeps = 
   if (!report || report.category === 'robo') return;
   const candidates = await findMatches(report);
   const exact = candidates.filter((c) => c.kind === 'exact');
-  if (exact.length === 0 && report.urgent) await enqueuePush({ kind: 'urgent', reportId: report.id }, report.id);
+  if (exact.length === 0 && report.urgent) {
+    await enqueueAfterCommit([{ queue: QUEUES.sendPush, data: { kind: 'urgent', reportId: report.id } }]);
+  }
   if (candidates.length === 0) return;
 
   await db.transaction(async (tx) => {
@@ -120,10 +115,8 @@ export async function handlePlateMatch(reportId: string, deps: PlateMatchDeps = 
   }
   if (pending.length === 0) return;
   // Un solo push aunque la patente coincida con más de un robo.
-  await enqueuePush(
-    { kind: 'plate_match', theftReportId: pending[0]!.theft.id, sightingReportId: report.id },
-    report.id,
-  );
+  const data = { kind: 'plate_match', theftReportId: pending[0]!.theft.id, sightingReportId: report.id };
+  await enqueueAfterCommit([{ queue: QUEUES.sendPush, data }]);
   for (const { theft, matchId } of pending) {
     if (await notifyOwner(theft, report, deps)) {
       await db.update(plateMatches).set({ notifiedAt: new Date() }).where(eq(plateMatches.id, matchId));

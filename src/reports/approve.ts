@@ -3,8 +3,9 @@ import { db } from '@/src/db/client';
 import { publications, reports, type PublicationStatus, type ReportStatus } from '@/src/db/schema';
 import { goesToChannel, type Category } from '@/src/domain/categories';
 import { notifyEvent } from '@/src/events/notify';
-import { QUEUES, enqueueJob, type QueueName } from '@/src/jobs/boss';
-import type { Tx } from '@/src/reports/repo';
+import { QUEUES } from '@/src/jobs/boss';
+import { enqueueAfterCommit } from '@/src/jobs/enqueue';
+import type { PendingJob, Tx } from '@/src/reports/repo';
 
 export class ReportNotFoundError extends Error {
   constructor() {
@@ -54,17 +55,6 @@ export function canRetryChannel(
 /** Estados de una publicación del Canal que ya cuentan como "hay una": no se crea otra. */
 const LIVE_CHANNEL_STATUSES = ['queued', 'publishing', 'published'] as const;
 
-/** Encola después del commit; si falla, se loguea (la aprobación ya quedó guardada). */
-export async function enqueueAfterCommit(jobs: { queue: QueueName; data: object }[], reportId: string): Promise<void> {
-  for (const j of jobs) {
-    try {
-      await enqueueJob(j.queue, j.data);
-    } catch (err) {
-      console.error('[approve] no se pudo encolar', { queue: j.queue, reportId, error: String(err) });
-    }
-  }
-}
-
 /**
  * Aprueba un reporte (todo en una transacción con el reporte bloqueado):
  * `visible`/`held` pasan a `approved`; `approved` y `resolved` conservan su estado. Un `held` que el vecino
@@ -73,7 +63,7 @@ export async function enqueueAfterCommit(jobs: { queue: QueueName; data: object 
  */
 export async function approveReport(reportId: string, userId: string): Promise<ApproveResult> {
   const { result, jobs } = await db.transaction((tx) => approveInTx(tx, reportId, userId));
-  await enqueueAfterCommit(jobs, reportId);
+  await enqueueAfterCommit(jobs);
   return result;
 }
 
@@ -85,7 +75,7 @@ export async function approveInTx(
   tx: Tx,
   reportId: string,
   userId: string,
-): Promise<{ result: ApproveResult; jobs: { queue: QueueName; data: object }[] }> {
+): Promise<{ result: ApproveResult; jobs: PendingJob[] }> {
   const [report] = await tx.select().from(reports).where(eq(reports.id, reportId)).for('update');
   if (!report) throw new ReportNotFoundError();
   if (report.status === 'hidden' || report.status === 'merged') throw new ReportNotApprovableError(report.status);
@@ -102,7 +92,7 @@ export async function approveInTx(
     })
     .where(eq(reports.id, reportId));
 
-  const jobs: { queue: QueueName; data: object }[] = [{ queue: QUEUES.deriveMedia, data: { reportId } }];
+  const jobs: PendingJob[] = [{ queue: QUEUES.deriveMedia, data: { reportId } }];
   let channelPublicationId: string | undefined;
   // Un reporte resuelto no sale al Canal: publicarlo como alerta vigente desinformaría.
   if (status !== 'resolved' && goesToChannel(report.category as Category, report.subtype ?? undefined)) {
@@ -194,7 +184,7 @@ export async function retryChannelPublication(reportId: string): Promise<RetryCh
     return { publicationId: last.id, outcome: 'queued' };
   });
   if (result.outcome === 'queued') {
-    await enqueueAfterCommit([{ queue: QUEUES.publishChannel, data: { publicationId: result.publicationId } }], reportId);
+    await enqueueAfterCommit([{ queue: QUEUES.publishChannel, data: { publicationId: result.publicationId } }]);
   }
   return result;
 }

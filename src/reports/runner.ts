@@ -24,7 +24,8 @@ import {
 import { normalizePlate } from '@/src/domain/plates';
 import { describeError, isNetworkError } from '@/src/errors';
 import { geocode as defaultGeocode, type GeocodeResult } from '@/src/geocode/geocode';
-import { QUEUES, enqueueJob } from '@/src/jobs/boss';
+import { QUEUES } from '@/src/jobs/boss';
+import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { LlmUnavailableError, extract as defaultExtract, type ExtractInput } from '@/src/llm/extract';
 import type { Extraction } from '@/src/llm/schema';
 import type { Category } from '@/src/domain/categories';
@@ -531,18 +532,8 @@ async function processItem(ctx: Ctx, item: Item): Promise<void> {
     return applied;
   });
 
-  // Después del commit: trabajos (pg-boss queda fuera de la transacción: no se adapta el cliente de
-  // drizzle a su opción `db`, así que se encolan acá y un fallo se loguea sin reintentar el evento) y envíos.
-  for (const j of jobs) {
-    try {
-      await enqueueJob(j.queue, j.data);
-    } catch (err) {
-      console.error(
-        `[runner] no se pudo encolar ${j.queue} (conversationId=${ctx.conv.id}, data=${JSON.stringify(j.data)})`,
-        err instanceof Error ? err.message : err,
-      );
-    }
-  }
+  // Después del commit: trabajos y envíos. Un fallo en cualquiera se loguea sin reintentar el evento.
+  await enqueueAfterCommit(jobs);
   await deliver(ctx, result.actions, scope, results);
 }
 

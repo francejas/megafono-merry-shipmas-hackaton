@@ -5,16 +5,12 @@ import { env } from '@/src/config/env';
 import { db } from '@/src/db/client';
 import { publications, reportMedia, reports } from '@/src/db/schema';
 import { notifyEvent } from '@/src/events/notify';
-import { QUEUES, enqueueJob } from '@/src/jobs/boss';
+import { QUEUES } from '@/src/jobs/boss';
+import { enqueueAfterCommit } from '@/src/jobs/enqueue';
 import { MAX_HASHTAGS, countHashtags } from '@/src/domain/texts';
 import { CAPTION_MAX, CAROUSEL_MIN } from '@/src/publish/instagram';
 import { fetchStaleContainerStatuses, hasLiveInstagramPublication } from '@/src/publish/stale';
-import {
-  ReportNotApprovableError,
-  ReportNotFoundError,
-  approveInTx,
-  enqueueAfterCommit,
-} from '@/src/reports/approve';
+import { ReportNotApprovableError, ReportNotFoundError, approveInTx } from '@/src/reports/approve';
 
 const idSchema = z.uuid();
 const bodySchema = z.object({
@@ -88,12 +84,7 @@ export const POST = withAdmin(async (req, { userId }, ctx: { params: Promise<{ i
       return { publicationId: pub!.id, jobs: approval.jobs };
     });
 
-    await enqueueAfterCommit(jobs, reportId);
-    try {
-      await enqueueJob(QUEUES.publishInstagram, { publicationId });
-    } catch (err) {
-      console.error('[instagram] no se pudo encolar la publicación', { reportId, publicationId, error: String(err) });
-    }
+    await enqueueAfterCommit([...jobs, { queue: QUEUES.publishInstagram, data: { publicationId } }]);
     return Response.json({ publicationId }, { status: 202 });
   } catch (e) {
     if (e instanceof Refusal) return Response.json(e.body, { status: e.httpStatus });
