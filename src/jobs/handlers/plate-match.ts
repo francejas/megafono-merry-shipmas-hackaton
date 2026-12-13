@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { WorkHandler } from 'pg-boss';
 import { contactRecipient, createWhatsAppClient, type WhatsAppClient } from '@/src/channels/whatsapp/client';
 import { copy } from '@/src/bot/copy';
@@ -45,7 +45,7 @@ async function notifyOwner(theft: Report, sighting: Report, deps: PlateMatchDeps
     .select()
     .from(conversations)
     .where(eq(conversations.contactId, theft.contactId))
-    .orderBy(desc(conversations.lastInboundAt))
+    .orderBy(sql`${conversations.lastInboundAt} desc nulls last`)
     .limit(1);
   const zone = sighting.addressText ?? 'Mar del Plata';
   const when = formatWhen(sighting.occurredAt ?? sighting.createdAt);

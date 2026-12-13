@@ -88,6 +88,17 @@ describe('handlePlateMatch', () => {
     expect(out[0]!.processedAt).not.toBeNull();
   });
 
+  it('una conversación sin mensajes entrantes no tapa la que está dentro de la ventana', async () => {
+    const owner = await seedContact('5492230000092');
+    await seedConv(owner.id, 2);
+    await db.insert(conversations).values({ contactId: owner.id, channel: 'whatsapp' });
+    await seedReport(owner.id);
+    const sighting = await seedReport((await seedContact('5492230000093')).id, { category: 'avistamiento' });
+    const { wa, calls } = fakeWa();
+    await handlePlateMatch(sighting.id, { wa });
+    expect(calls.map((c) => c.method)).toEqual(['sendText']);
+  });
+
   it('exact con vecino fuera de la ventana de 24 h (30 h): usa la plantilla', async () => {
     const owner = await seedContact('5492230000092');
     const witness = await seedContact('5492230000093');
