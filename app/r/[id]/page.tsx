@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { Suspense } from 'react';
@@ -93,9 +94,9 @@ async function Report({ params }: { params: PageProps<'/r/[id]'>['params'] }) {
       )}
 
       {needsNoIntervene(r.category) && <p className="rep-warn">{NO_INTERVENE}</p>}
-      <a className="rep-back" href="/">
+      <Link className="rep-back" href="/">
         Ver el mapa
-      </a>
+      </Link>
     </article>
   );
 }

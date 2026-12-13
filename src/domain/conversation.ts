@@ -146,7 +146,7 @@ function stepExtraction(s0: ConvSnapshot, e: Extract<ConvEvent, { type: 'extract
       // Se ignora en silencio: sin respuesta, sin handoff y sin push.
       return noop(s0);
     case 'unclear':
-      return stepNotUnderstood(s, x);
+      return stepNotUnderstood(s);
     case 'report':
     case 'correction':
       return stepReportLike(base, e);
@@ -180,7 +180,7 @@ function stepMenuChoice(s: ConvSnapshot, choice: MenuChoice): StepResult {
   }
 }
 
-function stepNotUnderstood(s: ConvSnapshot, x: Extraction): StepResult {
+function stepNotUnderstood(s: ConvSnapshot): StepResult {
   if (s.state === 'awaiting_consent' && s.draft) {
     return { next: s, actions: [askConsentAction(s.draft)] };
   }
