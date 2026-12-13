@@ -16,7 +16,7 @@ import { insertContact, insertReport } from './helpers';
 
 const HOUR = 3600_000;
 
-function fakeWa(opts: { fail?: boolean } = {}) {
+function fakeWa(opts: { fail?: boolean; wamid?: string } = {}) {
   const calls: { method: string; to: string; args: unknown[] }[] = [];
   let n = 0;
   const rec =
@@ -24,7 +24,7 @@ function fakeWa(opts: { fail?: boolean } = {}) {
     async (to: string, ...args: unknown[]) => {
       if (opts.fail) throw new Error('boom');
       calls.push({ method, to, args });
-      return `wamid.pm${++n}`;
+      return opts.wamid ?? `wamid.pm${++n}`;
     };
   const wa = { sendText: rec('sendText'), sendTemplate: rec('sendTemplate') } as unknown as WhatsAppClient;
   return { wa, calls };
@@ -97,6 +97,15 @@ describe('handlePlateMatch', () => {
     const { wa, calls } = fakeWa();
     await handlePlateMatch(sighting.id, { wa });
     expect(calls.map((c) => c.method)).toEqual(['sendText']);
+  });
+
+  it('si WhatsApp no devuelve el id, el mensaje se guarda con externalId null', async () => {
+    const owner = await seedContact('5492230000092');
+    await seedConv(owner.id, 2);
+    await seedReport(owner.id);
+    const sighting = await seedReport((await seedContact('5492230000093')).id, { category: 'avistamiento' });
+    await handlePlateMatch(sighting.id, { wa: fakeWa({ wamid: '' }).wa });
+    expect(await db.select().from(messages)).toMatchObject([{ direction: 'out', externalId: null }]);
   });
 
   it('exact con vecino fuera de la ventana de 24 h (30 h): usa la plantilla', async () => {

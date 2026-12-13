@@ -68,7 +68,7 @@ async function notifyOwner(theft: Report, sighting: Report, deps: PlateMatchDeps
   if (conv) {
     await db
       .insert(messages)
-      .values({ conversationId: conv.id, direction: 'out', externalId: wamid, kind: 'text', text, processedAt: now })
+      .values({ conversationId: conv.id, direction: 'out', externalId: wamid || null, kind: 'text', text, processedAt: now })
       .onConflictDoNothing();
   }
   return true;
