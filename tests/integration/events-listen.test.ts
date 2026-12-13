@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   closeEventListener,
   configureListenerForTests,
@@ -23,7 +23,11 @@ class FakeClient extends EventEmitter {
   }
 }
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 afterEach(async () => {
+  vi.useRealTimers();
   await closeEventListener();
   configureListenerForTests();
 });
@@ -42,7 +46,7 @@ describe('listen: reconexión', () => {
     });
     const received: AdminEvent[] = [];
     await subscribeEvents((e) => received.push(e));
-    await new Promise((r) => setTimeout(r, 300));
+    await vi.advanceTimersByTimeAsync(300);
     expect(clients.length).toBe(3);
     const event: AdminEvent = { type: 'report.updated', reportId: 'r1' };
     clients[2]!.emit('notification', { channel: 'alertas_events', payload: JSON.stringify(event) });
@@ -62,7 +66,7 @@ describe('listen: reconexión', () => {
     const received: AdminEvent[] = [];
     await subscribeEvents((e) => received.push(e));
     await subscribeEvents((e) => received.push(e));
-    await new Promise((r) => setTimeout(r, 250));
+    await vi.advanceTimersByTimeAsync(250);
     expect(clients.length).toBe(2);
     expect(subscriberCount()).toBe(2);
     clients[1]!.emit('notification', { channel: 'alertas_events', payload: JSON.stringify({ type: 'report.created', reportId: 'x' }) });

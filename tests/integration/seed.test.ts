@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@/src/db/client';
 import {
@@ -49,42 +49,29 @@ afterAll(async () => {
 const files = async () => (await readdir(dir)).filter((f) => !f.endsWith('.json'));
 
 describe('seedDemo', () => {
-  it('crea 30 reportes dentro de Mar del Plata y todas las categorías', async () => {
+  it('crea 30 reportes de todas las categorías en Mar del Plata; sembrar de nuevo los reemplaza', async () => {
     const res = await seedDemo();
     expect(res.reports).toBe(30);
-    const rows = await db.select().from(reports);
-    expect(rows).toHaveLength(30);
-    for (const r of rows) expect(isInMdp({ lat: r.lat!, lng: r.lng! })).toBe(true);
-    expect(new Set(rows.map((r) => r.category))).toEqual(new Set(CATEGORIES));
-    expect(rows.every((r) => ['visible', 'approved', 'resolved'].includes(r.status))).toBe(true);
-    expect(rows.filter((r) => r.status === 'approved').length).toBeGreaterThanOrEqual(5);
-    expect(rows.filter((r) => r.status === 'resolved').length).toBeGreaterThanOrEqual(2);
-    // Algunos de las últimas 24 h y ninguno en el futuro.
-    const now = Date.now();
-    expect(rows.some((r) => now - r.occurredAt!.getTime() < 24 * 3600_000)).toBe(true);
-    expect(rows.every((r) => r.createdAt.getTime() <= now)).toBe(true);
-  });
-
-  it('incluye el robo de moto AB123CD y otros robos de vehículo con patente', async () => {
-    await seedDemo();
-    const [moto] = await db
-      .select()
-      .from(reports)
-      .where(and(eq(reports.category, 'robo'), eq(reports.plateNormalized, 'AB123CD')));
-    expect(moto?.subtype).toBe('moto');
-    expect(moto?.status).toBe('visible');
-    const withPlate = await db
-      .select()
-      .from(reports)
-      .where(and(eq(reports.category, 'robo'), isNotNull(reports.plateNormalized)));
-    expect(withPlate.length).toBeGreaterThanOrEqual(4);
-    expect(withPlate.every((r) => r.subtype === 'moto' || r.subtype === 'auto')).toBe(true);
-  });
-
-  it('contactos inventados: sin nombre y con teléfono solo si hay consentimiento', async () => {
-    await seedDemo();
     const rows = await db.select({ c: contacts, r: reports }).from(reports).innerJoin(contacts, eq(reports.contactId, contacts.id));
     expect(rows).toHaveLength(30);
+    const seeded = rows.map(({ r }) => r);
+    for (const r of seeded) expect(isInMdp({ lat: r.lat!, lng: r.lng! })).toBe(true);
+    expect(new Set(seeded.map((r) => r.category))).toEqual(new Set(CATEGORIES));
+    expect(seeded.every((r) => ['visible', 'approved', 'resolved'].includes(r.status))).toBe(true);
+    expect(seeded.filter((r) => r.status === 'approved').length).toBeGreaterThanOrEqual(5);
+    expect(seeded.filter((r) => r.status === 'resolved').length).toBeGreaterThanOrEqual(2);
+    // Algunos de las últimas 24 h y ninguno en el futuro.
+    const now = Date.now();
+    expect(seeded.some((r) => now - r.occurredAt!.getTime() < 24 * 3600_000)).toBe(true);
+    expect(seeded.every((r) => r.createdAt.getTime() <= now)).toBe(true);
+
+    // El robo de moto AB123CD y otros robos de vehículo con patente.
+    const withPlate = seeded.filter((r) => r.category === 'robo' && r.plateNormalized);
+    expect(withPlate.find((r) => r.plateNormalized === 'AB123CD')).toMatchObject({ subtype: 'moto', status: 'visible' });
+    expect(withPlate.length).toBeGreaterThanOrEqual(4);
+    expect(withPlate.every((r) => r.subtype === 'moto' || r.subtype === 'auto')).toBe(true);
+
+    // Contactos inventados: sin nombre y con teléfono solo si hay consentimiento.
     for (const { c, r } of rows) {
       expect(c.displayName).toBeNull();
       expect(c.externalId).toMatch(/^seed-\d\d$/);
@@ -93,42 +80,36 @@ describe('seedDemo', () => {
       if (hasPhone) expect(c.phone).toMatch(/^54922300000\d\d$/);
     }
     expect(rows.some(({ c }) => c.phone)).toBe(true);
-  });
 
-  it('los approved con imagen tienen derivado y mediaApproved', async () => {
-    const res = await seedDemo();
+    // Los approved con imagen tienen derivado y mediaApproved.
     expect(res.images).toBeGreaterThanOrEqual(3);
     const media = await db.select({ m: reportMedia, r: reports }).from(reportMedia).innerJoin(reports, eq(reportMedia.reportId, reports.id));
     expect(media).toHaveLength(res.images);
     for (const { m, r } of media) {
-      expect(r.status).toBe('approved');
-      expect(r.mediaApproved).toBe(true);
+      expect(r).toMatchObject({ status: 'approved', mediaApproved: true });
       expect(m.derivedKey).toBeTruthy();
       expect(m.excluded).toBe(false);
     }
     expect(await files()).toHaveLength(res.images * 2);
-  });
 
-  it('con withoutAb123cd siembra 29 reportes, sin el robo de AB123CD, y el resto igual', async () => {
-    const res = await seedDemo({ withoutAb123cd: true });
-    expect(res.reports).toBe(29);
-    const rows = await db.select().from(reports);
-    expect(rows).toHaveLength(29);
-    expect(rows.some((r) => r.plateNormalized === 'AB123CD')).toBe(false);
-    expect(new Set(rows.map((r) => r.category))).toEqual(new Set(CATEGORIES));
-  });
-
-  it('sembrar dos veces no duplica: reemplaza lo sembrado antes', async () => {
-    await seedDemo();
-    await seedDemo();
-    expect(await db.select().from(reports)).toHaveLength(30);
-    expect(await db.select().from(contacts)).toHaveLength(30);
-    expect(await files()).toHaveLength((await db.select().from(reportMedia)).length * 2);
+    // Sembrar encima, sin el robo de AB123CD: 29 reportes y nada de la corrida anterior.
+    const again = await seedDemo({ withoutAb123cd: true });
+    expect(again.reports).toBe(29);
+    const left = await db.select().from(reports);
+    expect(left).toHaveLength(29);
+    expect(left.some((r) => r.plateNormalized === 'AB123CD')).toBe(false);
+    expect(new Set(left.map((r) => r.category))).toEqual(new Set(CATEGORIES));
+    expect(await db.select().from(contacts)).toHaveLength(29);
+    expect(await files()).toHaveLength(again.images * 2);
   });
 });
 
 describe('resetDemo', () => {
-  it('borra todo lo de los vecinos, resiembra 30 y conserva admins, ajustes y baileys_auth', async () => {
+  it('con la base vacía siembra 30; con datos borra lo de los vecinos, resiembra y conserva lo demás', async () => {
+    const empty = await resetDemo();
+    expect(empty.deleted.reports).toBe(0);
+    expect(empty.seeded.reports).toBe(30);
+
     await db.insert(user).values({ id: 'u1', name: 'admin', email: 'admin@example.com' });
     await db.insert(settings).values({ key: 'watermark', value: { position: 'center' } });
     await db.insert(baileysAuth).values({ key: 'creds', value: { a: 1 } });
@@ -139,7 +120,6 @@ describe('resetDemo', () => {
     await db.insert(geocodeCache).values({ query: 'q', result: {} });
     await db.insert(rateLimit).values({ id: 'r1', key: 'k', count: 1, lastRequest: 1 });
 
-    await seedDemo();
     await enqueueJob(QUEUES.sendPush, { reportId: 'demo' });
     const [c] = await db.insert(contacts).values({ channel: 'whatsapp', externalId: 'real-1', phone: '5492230000000' }).returning();
     const [conv] = await db.insert(conversations).values({ contactId: c!.id, channel: 'whatsapp' }).returning();
@@ -173,11 +153,5 @@ describe('resetDemo', () => {
     }
     // Solo quedan los archivos de las imágenes recién sembradas.
     expect(await files()).toHaveLength(res.seeded.images * 2);
-  });
-
-  it('con la base vacía no falla', async () => {
-    const res = await resetDemo();
-    expect(res.deleted.reports).toBe(0);
-    expect(res.seeded.reports).toBe(30);
   });
 });
