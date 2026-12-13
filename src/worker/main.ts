@@ -19,19 +19,12 @@ async function main() {
   // de registrar las colas: un trabajo del Canal pendiente del reinicio lo encuentra conectando (y espera, A-3).
   startChannelSocket();
 
-  const listening: string[] = [];
   for (const [queue, handler] of Object.entries(handlers)) {
-    if (!handler) continue;
     // Canal: concurrencia 1 para que los turnos entre envíos (15-30 s) se serialicen.
     if (queue === QUEUES.publishChannel) await boss.work(queue, { localConcurrency: 1 }, handler);
     else await boss.work(queue, handler);
-    listening.push(queue);
   }
-  console.log(
-    listening.length
-      ? `[worker] escuchando colas: ${listening.join(', ')}`
-      : '[worker] sin handlers registrados todavía',
-  );
+  console.log(`[worker] escuchando colas: ${Object.keys(handlers).join(', ')}`);
 
   let stopping = false;
   const shutdown = async (signal: string) => {
