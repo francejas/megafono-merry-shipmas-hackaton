@@ -124,8 +124,11 @@ describe('extract', () => {
     expect(sleep).not.toHaveBeenCalled();
   });
 
-  it('salida inválida: se reintenta una vez y luego falla', async () => {
-    const model = new MockLanguageModelV4({ doGenerate: async () => okResult('esto no es json') });
+  it.each([
+    ['no es JSON', 'esto no es json'],
+    ['JSON que no respeta el esquema', { ...VALID, category: 'ovnis' }],
+  ])('salida inválida (%s): se reintenta una vez y luego falla', async (_caso, body) => {
+    const model = new MockLanguageModelV4({ doGenerate: async () => okResult(body) });
     const sleep = vi.fn(async (_ms: number) => {});
     await expect(extract(input, { model, sleep })).rejects.toBeInstanceOf(LlmUnavailableError);
     expect(model.doGenerateCalls).toHaveLength(2);

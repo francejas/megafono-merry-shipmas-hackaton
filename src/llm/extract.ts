@@ -12,7 +12,7 @@ import type { LanguageModel, UserContent } from 'ai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { env, requireEnv } from '@/src/config/env';
 import { ROBO_SUBTYPES, needsWhen, type Category } from '@/src/domain/categories';
-import { ExtractionSchema, ExtractionWireSchema, normalizeExtraction, type Extraction } from './schema';
+import { ExtractionWireSchema, normalizeExtraction, type Extraction } from './schema';
 
 export type { Extraction } from './schema';
 
@@ -204,9 +204,7 @@ export async function extract(input: ExtractInput, deps: ExtractDeps = {}): Prom
         temperature: 0,
         abortSignal: AbortSignal.timeout(timeoutMs),
       });
-      const parsed = ExtractionSchema.safeParse(normalizeExtraction(output));
-      if (!parsed.success) throw new TypeValidationError({ value: output, cause: parsed.error });
-      return applyCategoryRules(parsed.data);
+      return applyCategoryRules(normalizeExtraction(output));
     } catch (error) {
       lastError = error;
       const kind = classify(error);

@@ -40,42 +40,12 @@ export const ExtractionWireSchema = z.object({
   queriedPlate: z.string().nullish(),
 });
 
-const optionalStr = z.string().optional();
+type WithoutNull<T> = { [K in keyof T]: WithoutNull<Exclude<T[K], null>> };
 
-export const ExtractionSchema = z.object({
-  intent: z.enum(INTENTS),
-  category: z.enum(CATEGORIES).optional(),
-  subtype: optionalStr,
-  occurredAt: optionalStr,
-  locationText: optionalStr,
-  vehicle: z
-    .object({ type: optionalStr, brand: optionalStr, model: optionalStr, color: optionalStr, plate: optionalStr })
-    .optional(),
-  summary: z.string(),
-  neutralDescription: z.string(),
-  missingFields: z.array(z.enum(MISSING)),
-  sensitive: z.boolean(),
-  sensitiveReasons: z.array(z.enum(SENSITIVE)),
-  emergencyNow: z.boolean(),
-  authorNameInText: optionalStr,
-  platesInImages: z.array(z.string()),
-  foreignWatermark: z.boolean(),
-  transcripts: z.array(z.object({ messageId: z.string(), text: z.string() })),
-  queriedPlate: optionalStr,
-});
-
-export type Extraction = z.infer<typeof ExtractionSchema>;
+export type Extraction = WithoutNull<z.infer<typeof ExtractionWireSchema>>;
 
 /** Quita los `null` para que el resultado respete el tipo `Extraction` (campos ausentes = undefined). */
-export function normalizeExtraction(raw: unknown): unknown {
-  if (Array.isArray(raw)) return raw.map(normalizeExtraction);
-  if (raw !== null && typeof raw === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(raw)) {
-      if (v === null) continue;
-      out[k] = normalizeExtraction(v);
-    }
-    return out;
-  }
-  return raw;
+export function normalizeExtraction(raw: z.infer<typeof ExtractionWireSchema>): Extraction {
+  // JSON.parse omite los campos para los que esta función devuelve undefined.
+  return JSON.parse(JSON.stringify(raw), (_key, value) => value ?? undefined);
 }
