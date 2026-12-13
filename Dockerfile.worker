@@ -1,0 +1,12 @@
+# Worker para Vercel Daemons (ver vercel.json). Sin ARG: Vercel pasa las variables del proyecto como argumentos
+# de build y ningún secreto tiene que quedar en la imagen.
+FROM node:24-slim
+WORKDIR /app
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY tsconfig.json ./
+COPY src ./src
+COPY public/watermark.png ./public/
+USER node
+CMD ["node", "--import", "tsx", "src/worker/main.ts"]

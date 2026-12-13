@@ -76,7 +76,8 @@ export async function stopBoss(): Promise<void> {
   bossPromise = undefined;
   if (!pending) return;
   const boss = await pending;
-  await boss.stop();
+  // Holgado para un aviso del Canal en curso (espera conexión y turno); Vercel corta a los 60 s (vercel.json).
+  await boss.stop({ timeout: 50_000 });
 }
 
 /**

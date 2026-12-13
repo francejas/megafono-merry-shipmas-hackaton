@@ -3,11 +3,31 @@ import { QUEUES, getBoss, stopBoss } from '@/src/jobs/boss';
 import { handlers } from '@/src/jobs/handlers';
 import { pool } from '@/src/db/client';
 import { getChannelSocket, startChannelSocket } from '@/src/publish/channel/socket';
+import { acquireWorkerLock } from '@/src/worker/lock';
 
 // El listener de 'error' del pool vive en src/db/client.ts (vale para la web y el worker).
 
+let stopping = false;
+async function shutdown(signal: string): Promise<void> {
+  if (stopping) return;
+  stopping = true;
+  console.log(`[worker] ${signal}: cerrando`);
+  try {
+    // Primero terminan los trabajos en curso: uno del Canal todavía necesita el socket para enviar.
+    await stopBoss();
+    await getChannelSocket()?.stop();
+    await pool.end();
+  } finally {
+    process.exit(0);
+  }
+}
+
 async function main() {
   checkPublicBaseUrl();
+  // Antes de esperar el turno: en un contenedor (PID 1) una señal sin handler se ignora.
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  await acquireWorkerLock();
   const boss = await getBoss();
   // El socket del Canal arranca siempre (aunque falte CHANNEL_JID) para poder vincular el celular por QR. Va antes
   // de registrar las colas: un trabajo del Canal pendiente del reinicio lo encuentra conectando (y espera, A-3).
@@ -19,22 +39,6 @@ async function main() {
     else await boss.work(queue, handler);
   }
   console.log(`[worker] escuchando colas: ${Object.keys(handlers).join(', ')}`);
-
-  let stopping = false;
-  const shutdown = async (signal: string) => {
-    if (stopping) return;
-    stopping = true;
-    console.log(`[worker] ${signal}: cerrando`);
-    try {
-      await getChannelSocket()?.stop();
-      await stopBoss();
-      await pool.end();
-    } finally {
-      process.exit(0);
-    }
-  };
-  process.on('SIGINT', () => void shutdown('SIGINT'));
-  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 main().catch((err) => {
