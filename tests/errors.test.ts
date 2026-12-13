@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { describeError } from '@/src/errors';
+import { describeError, isNetworkError } from '@/src/errors';
 import { closeEventListener, configureListenerForTests, subscribeEvents } from '@/src/events/listen';
 
 afterEach(() => vi.restoreAllMocks());
@@ -18,6 +18,19 @@ describe('describeError', () => {
     ['nada', undefined, 'undefined'],
   ])('%s', (_case, err, expected) => {
     expect(describeError(err)).toBe(expected);
+  });
+});
+
+describe('isNetworkError', () => {
+  it.each([
+    ['fetch failed', new TypeError('fetch failed'), true],
+    ['causa con código de red', new Error('x', { cause: { code: 'ECONNRESET' } }), true],
+    ['tope de tiempo', new DOMException('x', 'TimeoutError'), true],
+    ['llamada cortada', new DOMException('x', 'AbortError'), true],
+    ['un TypeError común es un bug', new TypeError('x is undefined'), false],
+    ['un objeto que no es Error', { name: 'TimeoutError' }, false],
+  ])('%s', (_case, err, expected) => {
+    expect(isNetworkError(err)).toBe(expected);
   });
 });
 

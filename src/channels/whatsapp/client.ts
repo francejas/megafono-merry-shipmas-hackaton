@@ -33,6 +33,8 @@ export interface WhatsAppClientDeps {
   fetch?: typeof fetch;
 }
 
+/** Tope de cada llamada a la Graph API, incluida la lectura del cuerpo: una respuesta colgada no traba el trabajo. */
+const CALL_TIMEOUT_MS = 30_000;
 const MAX_BUTTONS = 3;
 const MAX_BODY = 1024;
 const MAX_TEXT = 4096;
@@ -94,7 +96,8 @@ async function failure(res: Response, what: string): Promise<WhatsAppApiError> {
 }
 
 export function createWhatsAppClient(deps: WhatsAppClientDeps = {}): WhatsAppClient {
-  const doFetch = deps.fetch ?? fetch;
+  const doFetch = (url: string, init: RequestInit) =>
+    (deps.fetch ?? fetch)(url, { ...init, signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
   const base = () => `https://graph.facebook.com/${env.WA_GRAPH_VERSION}`;
   const auth = () => ({ Authorization: `Bearer ${requireEnv('WA_ACCESS_TOKEN')}` });
 

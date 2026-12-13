@@ -160,7 +160,7 @@ async function send(ctx: Ctx, text: string, buttons?: { id: ButtonId; title: str
   }
 }
 
-/** Errores que conviene reintentar: Gemini caído (no fatal), red, 429 y 5xx de Meta. El resto es determinístico. */
+/** Errores que conviene reintentar: Gemini caído (no fatal), red (incluye timeouts), 429 y 5xx de Meta. El resto es determinístico. */
 export function isTransient(err: unknown): boolean {
   if (err instanceof LlmUnavailableError) return !err.fatal;
   if (err instanceof WhatsAppApiError) return err.status === 429 || err.status >= 500;
