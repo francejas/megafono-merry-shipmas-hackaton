@@ -34,6 +34,8 @@ export class ChannelSocket implements ChannelSender {
   private attempt = 0;
   private timer?: NodeJS.Timeout;
   private stopped = false;
+  /** Estado y QR son dos escrituras: van en fila para que las de eventos seguidos no se mezclen. */
+  private saving: Promise<void> = Promise.resolve();
 
   async start(): Promise<void> {
     this.stopped = false;
@@ -59,15 +61,18 @@ export class ChannelSocket implements ChannelSender {
     return { id: msg?.key?.id ?? undefined };
   }
 
-  private async publishState(status: ChannelStatus, qr?: string): Promise<void> {
+  private publishState(status: ChannelStatus, qr?: string): Promise<void> {
     this.status = status;
-    try {
-      await setSetting('channelStatus', status);
-      await setSetting('channelQr', qr ?? null);
-      await notifyEvent(db, { type: 'channel.updated' });
-    } catch (err) {
-      console.error('[channel] no se pudo publicar el estado', describeError(err));
-    }
+    this.saving = this.saving.then(async () => {
+      try {
+        await setSetting('channelStatus', status);
+        await setSetting('channelQr', qr ?? null);
+        await notifyEvent(db, { type: 'channel.updated' });
+      } catch (err) {
+        console.error('[channel] no se pudo publicar el estado', describeError(err));
+      }
+    });
+    return this.saving;
   }
 
   private async connect(): Promise<void> {

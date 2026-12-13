@@ -6,6 +6,11 @@ const { makeWASocket, loadPostgresAuthState } = vi.hoisted(() => ({ makeWASocket
 // Nunca se abre una conexión real a WhatsApp.
 vi.mock('baileys', async (original) => ({ ...(await original<typeof import('baileys')>()), makeWASocket }));
 vi.mock('@/src/publish/channel/auth-state', () => ({ loadPostgresAuthState, clearPostgresAuthState: vi.fn() }));
+// Las escrituras son las reales; el envoltorio solo deja ver en qué orden salen.
+vi.mock('@/src/publish/channel/settings', async (original) => {
+  const actual = await original<typeof import('@/src/publish/channel/settings')>();
+  return { ...actual, setSetting: vi.fn(actual.setSetting) };
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -43,5 +48,26 @@ describe('estado del Canal en settings', () => {
     await socket.start();
     expect(loadPostgresAuthState).toHaveBeenCalledOnce();
     expect(makeWASocket).not.toHaveBeenCalled();
+  });
+
+  it('dos eventos seguidos guardan su estado y su QR sin mezclarse', async () => {
+    const on = vi.fn();
+    makeWASocket.mockReturnValue({ ev: { on }, end: vi.fn() });
+    loadPostgresAuthState.mockResolvedValue({ state: {}, saveCreds: vi.fn() });
+    const socket = new ChannelSocket();
+    await socket.start();
+    vi.mocked(setSetting).mockClear();
+
+    const onUpdate = on.mock.calls.find(([event]) => event === 'connection.update')![1];
+    onUpdate({ qr: '2@abc,def,ghi' });
+    onUpdate({ connection: 'open' });
+    await vi.waitFor(() => expect(setSetting).toHaveBeenCalledTimes(4));
+    expect(vi.mocked(setSetting).mock.calls).toEqual([
+      ['channelStatus', 'qr'],
+      ['channelQr', '2@abc,def,ghi'],
+      ['channelStatus', 'connected'],
+      ['channelQr', null],
+    ]);
+    await socket.stop();
   });
 });
