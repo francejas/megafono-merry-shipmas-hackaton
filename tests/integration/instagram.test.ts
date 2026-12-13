@@ -7,6 +7,7 @@ import { db, pool } from '@/src/db/client';
 import { contacts, conversations, messages, publications, reportMedia, reports } from '@/src/db/schema';
 import { closeEventListener } from '@/src/events/listen';
 import { UNCONFIRMED_ERROR } from '@/src/publish/stale';
+import { approveReport } from '@/src/reports/approve';
 import { runPublishInstagram } from '@/src/jobs/handlers/publish-instagram';
 
 vi.mock('@/src/jobs/boss', async (orig) => ({
@@ -437,6 +438,14 @@ describe('el trabajo y el panel sobre la misma publicación a la vez', () => {
     const res = await changeMidway(pub.id, set, () => call(report.id, { format: 'post', caption: 'Hola' }, cookie));
     expect(res.status).toBe(409);
     expect(await pubOf(pub.id)).toMatchObject({ status: 'publishing', error: null });
+  });
+
+  it('si el Canal reclama una queued vieja mientras se aprueba de nuevo, no se vuelve a encolar', async () => {
+    const report = await insertReport({ status: 'approved' });
+    const pub = await queuedPub(report.id, { target: 'channel', format: 'text', updatedAt: new Date(Date.now() - 11 * 60_000) });
+    await changeMidway(pub.id, { status: 'publishing' }, () => approveReport(report.id, 'admin-1'));
+    expect((await pubOf(pub.id)).status).toBe('publishing');
+    expect(vi.mocked(enqueueJob).mock.calls.map((c) => c[0])).toEqual([QUEUES.deriveMedia]);
   });
 });
 

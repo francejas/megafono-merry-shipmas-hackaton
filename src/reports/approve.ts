@@ -109,8 +109,8 @@ export async function approveInTx(
     if (last?.status === 'queued' && isStale(last, new Date())) {
       // Una `queued` vieja nunca salió (se perdió el encolado): se vuelve a encolar. El reclamo atómico
       // del handler hace inofensivo un trabajo de más. Una `publishing` vieja no se toca: la resuelve el reintento.
-      await tx.update(publications).set({ status: 'queued' }).where(eq(publications.id, last.id));
-      jobs.push({ queue: QUEUES.publishChannel, data: { publicationId: last.id } });
+      const requeued = await transition(tx, last.id, ['queued'], 'queued');
+      if (requeued) jobs.push({ queue: QUEUES.publishChannel, data: { publicationId: last.id } });
     }
     if (!last) {
       const [pub] = await tx
