@@ -84,7 +84,7 @@ it('toda ruta del panel rechaza sin sesión (401) y con un Origin ajeno o ausent
   const routes = Object.entries(modules).flatMap(([path, handlers]) =>
     Object.entries(handlers).map(([method, handler]) => ({ name: `${method} ${path}`, method, handler })),
   );
-  expect(routes.length).toBeGreaterThan(0);
+  expect(routes).toHaveLength(10);
   const cookie = await adminCookie();
   const report = await insertReport();
 
@@ -100,6 +100,8 @@ it('toda ruta del panel rechaza sin sesión (401) y con un Origin ajeno o ausent
     const forbidden = [403, { error: 'forbidden_origin' }];
     expect(await rejection({ cookie, origin: 'https://evil.example.com' }), name).toEqual(forbidden);
     expect(await rejection({ cookie }), name).toEqual(forbidden);
+    // El Origin se mira antes que la sesión.
+    expect(await rejection({}), name).toEqual(forbidden);
   }
   expect(await db.select().from(reports)).toEqual([report]);
   expect(await db.select().from(publications)).toEqual([]);
