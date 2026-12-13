@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:int": "vitest run --config vitest.int.config.ts",
     "check": "next typegen && tsc --noEmit && vitest run",
+    "check:all": "npm run lint && npm run check",
     "db:generate": "node --env-file-if-exists=.env node_modules/drizzle-kit/bin.cjs generate",
     "db:migrate": "node --env-file-if-exists=.env node_modules/drizzle-kit/bin.cjs migrate",
     "db:migrate:prod": "node --env-file=.env.produccion node_modules/drizzle-kit/bin.cjs migrate",
